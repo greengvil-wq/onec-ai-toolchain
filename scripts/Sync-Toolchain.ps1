@@ -96,7 +96,7 @@ function Resolve-ProfileEntries {
 }
 
 function Get-ToolchainRepository {
-    $Fallback = 'Greengvil/onec-ai-toolchain'
+    $Fallback = 'greengvil-wq/onec-ai-toolchain'
 
     try {
         $Origin = (& git -C $ToolchainRoot remote get-url origin 2>$null).Trim()

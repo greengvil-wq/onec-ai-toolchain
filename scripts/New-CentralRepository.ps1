@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Repository = 'Greengvil/onec-ai-toolchain',
+    [string]$Repository = 'greengvil-wq/onec-ai-toolchain',
     [ValidateSet('private','public','internal')]
     [string]$Visibility = 'private'
 )
