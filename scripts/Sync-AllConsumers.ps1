@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$Registry = (Join-Path (Split-Path -Parent $PSScriptRoot) 'consumers/registry.local.json'),
     [switch]$DryRun,
@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $Registry -PathType Leaf)) {
-    throw "Локальный реестр consumer-проектов не найден: $Registry"
+    throw "Local consumer registry was not found: $Registry"
 }
 
 $Consumers = Get-Content -LiteralPath $Registry -Raw -Encoding UTF8 | ConvertFrom-Json

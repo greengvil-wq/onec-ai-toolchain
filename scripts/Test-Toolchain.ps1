@@ -1,49 +1,95 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Failures = [System.Collections.Generic.List[string]]::new()
+$Failures = New-Object 'System.Collections.Generic.List[string]'
 
-$Profiles = Get-ChildItem -LiteralPath (Join-Path $Root 'profiles') -Filter '*.json' -File
+$ProfilesPath = Join-Path $Root 'profiles'
+$SkillsPath = Join-Path $Root 'components/skills'
+
+if (-not (Test-Path -LiteralPath $ProfilesPath -PathType Container)) {
+    throw "Profiles directory not found: $ProfilesPath"
+}
+
+if (-not (Test-Path -LiteralPath $SkillsPath -PathType Container)) {
+    throw "Skills directory not found: $SkillsPath"
+}
+
+$Profiles = @(Get-ChildItem -LiteralPath $ProfilesPath -Filter '*.json' -File)
+$ProfileNames = @{}
+
 foreach ($ProfileFile in $Profiles) {
     try {
         $Profile = Get-Content -LiteralPath $ProfileFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-        if (-not $Profile.name) { $Failures.Add("Нет name: $($ProfileFile.Name)") }
-        if (-not $Profile.version) { $Failures.Add("Нет version: $($ProfileFile.Name)") }
+
+        if (-not $Profile.name) {
+            $Failures.Add("Missing name: $($ProfileFile.Name)")
+        }
+        else {
+            $ProfileNames[[string]$Profile.name] = $true
+        }
+
+        if (-not $Profile.version) {
+            $Failures.Add("Missing version: $($ProfileFile.Name)")
+        }
+
         foreach ($Entry in @($Profile.entries)) {
-            $Source = Join-Path $Root ([string]$Entry.source)
+            $SourceValue = [string]$Entry.source
+            $TargetValue = [string]$Entry.target
+            $Source = Join-Path $Root $SourceValue
+
             if (-not (Test-Path -LiteralPath $Source)) {
-                $Failures.Add("Не найден source '$($Entry.source)' в $($ProfileFile.Name)")
+                $Failures.Add("Source not found '$SourceValue' in $($ProfileFile.Name)")
             }
-            if ([System.IO.Path]::IsPathRooted([string]$Entry.source) -or [System.IO.Path]::IsPathRooted([string]$Entry.target)) {
-                $Failures.Add("Абсолютный путь в $($ProfileFile.Name): $($Entry.source) -> $($Entry.target)")
+
+            if ([System.IO.Path]::IsPathRooted($SourceValue) -or
+                [System.IO.Path]::IsPathRooted($TargetValue)) {
+                $Failures.Add("Absolute path in $($ProfileFile.Name): $SourceValue -> $TargetValue")
             }
         }
     }
     catch {
-        $Failures.Add("Ошибка JSON $($ProfileFile.Name): $($_.Exception.Message)")
+        $Failures.Add("Invalid JSON $($ProfileFile.Name): $($_.Exception.Message)")
     }
 }
 
-$Skills = Get-ChildItem -LiteralPath (Join-Path $Root 'components/skills') -Directory
+foreach ($ProfileFile in $Profiles) {
+    try {
+        $Profile = Get-Content -LiteralPath $ProfileFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (($Profile.PSObject.Properties.Name -contains 'extends') -and $Profile.extends) {
+            if (-not $ProfileNames.ContainsKey([string]$Profile.extends)) {
+                $Failures.Add("Base profile not found '$($Profile.extends)' in $($ProfileFile.Name)")
+            }
+        }
+    }
+    catch {
+        # JSON errors are reported above.
+    }
+}
+
+$Skills = @(Get-ChildItem -LiteralPath $SkillsPath -Directory)
 foreach ($Skill in $Skills) {
     $SkillFile = Join-Path $Skill.FullName 'SKILL.md'
+
     if (-not (Test-Path -LiteralPath $SkillFile -PathType Leaf)) {
-        $Failures.Add("Нет SKILL.md: $($Skill.Name)")
+        $Failures.Add("Missing SKILL.md: $($Skill.Name)")
         continue
     }
+
     $Text = Get-Content -LiteralPath $SkillFile -Raw -Encoding UTF8
     if ($Text -notmatch '(?s)^---\s*.*?name:\s*[^\r\n]+.*?description:\s*[^\r\n]+.*?---') {
-        $Failures.Add("Некорректный front matter: $($Skill.Name)")
+        $Failures.Add("Invalid front matter: $($Skill.Name)")
     }
 }
 
 if ($Failures.Count -gt 0) {
-    foreach ($Failure in $Failures) { Write-Error $Failure }
+    foreach ($Failure in $Failures) {
+        Write-Error $Failure
+    }
     exit 1
 }
 
-Write-Host "Проверки пройдены: профилей $($Profiles.Count), skills $($Skills.Count)."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count)."
