@@ -16,7 +16,7 @@
 
 ```powershell
 # 1. Клонировать центральный репозиторий
- git clone https://github.com/greengvil-wq/onec-ai-toolchain.git
+ git clone https://github.com/Greengvil/onec-ai-toolchain.git
  cd onec-ai-toolchain
 
 # 2. Проверить профиль без изменений
