@@ -1,0 +1,117 @@
+{
+    "version":  1,
+    "always":  [
+                   "git_diff_check"
+               ],
+    "path_rules":  [
+                       {
+                           "id":  "bsl_source",
+                           "suffixes":  [
+                                            ".bsl"
+                                        ],
+                           "contains":  [
+
+                                        ],
+                           "checks":  [
+                                          "bsl_syntax",
+                                          "partial_load",
+                                          "update_db_cfg",
+                                          "target_yaxunit"
+                                      ]
+                       },
+                       {
+                           "id":  "metadata_xml",
+                           "suffixes":  [
+                                            ".xml"
+                                        ],
+                           "contains":  [
+
+                                        ],
+                           "checks":  [
+                                          "xml_validate",
+                                          "partial_load",
+                                          "update_db_cfg"
+                                      ]
+                       },
+                       {
+                           "id":  "managed_form",
+                           "suffixes":  [
+
+                                        ],
+                           "contains":  [
+                                            "/forms/"
+                                        ],
+                           "checks":  [
+                                          "form_validate",
+                                          "target_ui_test"
+                                      ]
+                       },
+                       {
+                           "id":  "common_module",
+                           "suffixes":  [
+
+                                        ],
+                           "contains":  [
+                                            "/commonmodules/"
+                                        ],
+                           "checks":  [
+                                          "dependent_tests"
+                                      ]
+                       },
+                       {
+                           "id":  "object_or_manager_module",
+                           "suffixes":  [
+
+                                        ],
+                           "contains":  [
+                                            "/ext/objectmodule.bsl",
+                                            "/ext/managermodule.bsl"
+                                        ],
+                           "checks":  [
+                                          "target_yaxunit",
+                                          "integration_test"
+                                      ]
+                       }
+                   ],
+    "content_rules":  [
+                          {
+                              "id":  "permissions",
+                              "terms":  [
+                                            "рольдоступна",
+                                            "проверитьправо",
+                                            "праводоступа",
+                                            "привилегированныйрежим",
+                                            "установитьпривилегированныйрежим"
+                                        ],
+                              "checks":  [
+                                             "target_yaxunit",
+                                             "integration_test"
+                                         ],
+                              "minimum_risk":  "high"
+                          },
+                          {
+                              "id":  "notifications",
+                              "terms":  [
+                                            "оповещение",
+                                            "получитьоповещения",
+                                            "обработкаоповещения",
+                                            "принажатииоповещения"
+                                        ],
+                              "checks":  [
+                                             "two_session_notification_test"
+                                         ],
+                              "minimum_risk":  "high"
+                          }
+                      ],
+    "risk_rules":  {
+                       "low":  [
+
+                               ],
+                       "medium":  [
+
+                                  ],
+                       "high":  [
+                                    "integration_test"
+                                ]
+                   }
+}

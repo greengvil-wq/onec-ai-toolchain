@@ -1,10 +1,17 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "ut-to-erp",
-  "version": 1,
+  "version": 2,
   "description": "Профиль проекта перехода с УТ на ERP",
   "extends": "onec-development",
   "entries": [
-    {"source": "components/templates/PROJECT_CONTEXT.template.md", "target": "docs/templates/PROJECT_CONTEXT.template.md"}
+    {
+      "source": "components/templates/PROJECT_CONTEXT.template.md",
+      "target": "docs/templates/PROJECT_CONTEXT.template.md"
+    },
+    {
+      "source": "components/policies/ut-to-erp/test-policy.json",
+      "target": "config/test-policy.json"
+    }
   ]
 }

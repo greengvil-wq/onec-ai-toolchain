@@ -1,14 +1,40 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 1,
+  "version": 2,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
-    {"source": "components/templates/AGENTS.shared.md", "target": "AGENTS.shared.md"},
-    {"source": "chatgpt/project-instructions.md", "target": "ai/PROJECT_INSTRUCTIONS.md"},
-    {"source": "components/skills/onec-docs-search", "target": ".agents/skills/onec-docs-search"},
-    {"source": "components/skills/onec-impact-analysis", "target": ".agents/skills/onec-impact-analysis"},
-    {"source": "components/skills/onec-yaxunit", "target": ".agents/skills/onec-yaxunit"},
-    {"source": "components/schemas", "target": "docs/shared-schemas"}
+    {
+      "source": "components/templates/AGENTS.shared.md",
+      "target": "AGENTS.shared.md"
+    },
+    {
+      "source": "chatgpt/project-instructions.md",
+      "target": "ai/PROJECT_INSTRUCTIONS.md"
+    },
+    {
+      "source": "components/skills/onec-docs-search",
+      "target": ".agents/skills/onec-docs-search"
+    },
+    {
+      "source": "components/skills/onec-impact-analysis",
+      "target": ".agents/skills/onec-impact-analysis"
+    },
+    {
+      "source": "components/skills/onec-yaxunit",
+      "target": ".agents/skills/onec-yaxunit"
+    },
+    {
+      "source": "components/schemas",
+      "target": "docs/shared-schemas"
+    },
+    {
+      "source": "components/tools/local-ai-testing",
+      "target": "tools/local_ai_testing"
+    },
+    {
+      "source": "components/policies/onec-development/test-policy.json",
+      "target": "config/test-policy.json"
+    }
   ]
 }
