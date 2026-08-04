@@ -1,0 +1,17 @@
+@startuml
+actor Developer
+component "onec-ai-toolchain" as Central
+component "Sync-Toolchain.ps1" as Sync
+component "UT → ERP" as ERP
+component "Runtime Pulse" as Pulse
+component "Новый 1С-проект" as NewProject
+
+Developer --> Central : развивает skills/tools/schemas
+Central --> Sync : профиль + версия + файлы
+Sync --> ERP : выбранный профиль
+Sync --> Pulse : выбранный профиль
+Sync --> NewProject : bootstrap-профиль
+ERP --> Central : улучшения через issue/PR
+Pulse --> Central : улучшения через issue/PR
+NewProject --> Central : улучшения через issue/PR
+@enduml

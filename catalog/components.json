@@ -1,0 +1,12 @@
+{
+  "skills": [
+    {"name": "onec-docs-search", "path": "components/skills/onec-docs-search", "status": "draft"},
+    {"name": "onec-impact-analysis", "path": "components/skills/onec-impact-analysis", "status": "draft"},
+    {"name": "onec-yaxunit", "path": "components/skills/onec-yaxunit", "status": "draft"}
+  ],
+  "schemas": [
+    {"name": "development-cycle", "path": "components/schemas/development-cycle.mmd"},
+    {"name": "toolchain-sync", "path": "components/schemas/toolchain-sync.puml"}
+  ],
+  "profiles": ["onec-development", "ut-to-erp"]
+}
