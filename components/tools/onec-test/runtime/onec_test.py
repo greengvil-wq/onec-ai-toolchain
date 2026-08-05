@@ -566,6 +566,60 @@ def external_requirement_check(
     if exists and kind == "executable" and not resolved.is_file():
         exists = False
 
+    version = None
+    version_command = requirement.get("versionCommand")
+    if exists and version_command:
+        if not isinstance(version_command, list) or not all(
+            isinstance(item, str) and item for item in version_command
+        ):
+            raise InputError(
+                f"versionCommand must be an array of strings: {name}"
+            )
+        command = [
+            item.replace("{path}", str(resolved))
+            for item in version_command
+        ]
+        try:
+            process = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            process = None
+            version_error = str(error)
+        else:
+            version_error = (
+                process.stderr.strip() or process.stdout.strip()
+                if process.returncode != 0
+                else None
+            )
+            if process.returncode != 0 and not version_error:
+                version_error = f"exit code {process.returncode}"
+            if process.returncode == 0:
+                version = (
+                    process.stdout.strip() or process.stderr.strip() or None
+                )
+
+        if version is None:
+            status = "fail" if required else "warn"
+            qualifier = "Required" if required else "Optional"
+            return {
+                "id": name,
+                "required": required,
+                "status": status,
+                "summary": (
+                    f"{qualifier} component {name} exists, but its version "
+                    f"probe failed: {version_error}"
+                ),
+                "resolvedPath": resolved.as_posix(),
+                "version": None,
+            }
+
     if exists:
         return {
             "id": name,
@@ -573,7 +627,7 @@ def external_requirement_check(
             "status": "pass",
             "summary": f"{name} is available.",
             "resolvedPath": resolved.as_posix(),
-            "version": None,
+            "version": version,
         }
 
     status = "fail" if required else "warn"
@@ -732,6 +786,196 @@ def write_doctor_result(
     return json_path, markdown_path
 
 
+def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
+    config = read_json(config_path)
+    if config.get("schemaVersion") != 1:
+        raise InputError("verify config schemaVersion must be 1")
+    adapters = config.get("adapters")
+    if not isinstance(adapters, dict):
+        raise InputError("verify config adapters must be an object")
+    adapter = adapters.get(check_id)
+    if not isinstance(adapter, dict):
+        raise InputError(f"verify adapter is not configured: {check_id}")
+    command = adapter.get("command")
+    if not isinstance(command, list) or not all(
+        isinstance(item, str) and item for item in command
+    ):
+        raise InputError(f"verify adapter command is invalid: {check_id}")
+    if adapter.get("kind") != "yaxunit":
+        raise InputError(f"unsupported verify adapter kind: {check_id}")
+    if not isinstance(adapter.get("resultGlob"), str):
+        raise InputError(f"verify adapter resultGlob is required: {check_id}")
+    return adapter
+
+
+def latest_result(repository: Path, pattern: str, started: datetime) -> Path | None:
+    candidates = [
+        path
+        for path in repository.glob(pattern)
+        if path.is_file()
+        and datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) >= started
+    ]
+    return max(candidates, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def run_yaxunit_adapter(
+    repository: Path,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    started = utc_now()
+    check_directory = output_directory / check_id
+    check_directory.mkdir(parents=True, exist_ok=True)
+    replacements = {
+        "{repository}": str(repository),
+        "{output}": str(check_directory),
+    }
+    command = []
+    for item in adapter["command"]:
+        value = item
+        for marker, replacement in replacements.items():
+            value = value.replace(marker, replacement)
+        command.append(value)
+    timeout = int(adapter.get("timeoutSeconds", 600))
+    try:
+        process = subprocess.run(
+            command,
+            cwd=repository,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+        stdout = process.stdout
+        stderr = process.stderr
+        return_code = process.returncode
+        execution_error = None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        stdout = ""
+        stderr = ""
+        return_code = None
+        execution_error = str(error)
+
+    log_path = check_directory / "command.log"
+    log_path.write_text(
+        "STDOUT\n" + stdout + "\nSTDERR\n" + stderr,
+        encoding="utf-8",
+    )
+    raw_result_path = latest_result(
+        repository,
+        adapter["resultGlob"],
+        started,
+    )
+    raw_result = read_json(raw_result_path) if raw_result_path else None
+    duration_ms = int((utc_now() - started).total_seconds() * 1000)
+    evidence = [log_path.as_posix()]
+    if raw_result_path:
+        evidence.append(raw_result_path.as_posix())
+
+    failure = None
+    if execution_error:
+        status = "error"
+        summary = f"YAxUnit adapter could not run: {execution_error}"
+        failure_type = "infra_failure"
+    elif raw_result is None:
+        status = "error"
+        summary = "YAxUnit adapter did not produce run-result.json."
+        failure_type = "test_failure" if return_code == 0 else "infra_failure"
+    elif raw_result.get("passed") is True and return_code == 0:
+        status = "pass"
+        summary = (
+            f"YAxUnit passed: {raw_result.get('testCount', 0)} tests, "
+            f"{raw_result.get('durationMilliseconds', duration_ms)} ms."
+        )
+        failure_type = None
+    else:
+        status = "fail"
+        if int(raw_result.get("failureCount") or 0) > 0:
+            failure_type = "product_failure"
+        elif int(raw_result.get("errorCount") or 0) > 0:
+            failure_type = "test_failure"
+        else:
+            failure_type = "infra_failure" if return_code else "test_failure"
+        summary = raw_result.get("failureReason") or "YAxUnit run failed."
+
+    check = {
+        "id": check_id,
+        "status": status,
+        "durationMs": duration_ms,
+        "summary": summary,
+        "evidence": evidence,
+    }
+    if failure_type:
+        failure = {
+            "type": failure_type,
+            "checkId": check_id,
+            "summary": summary,
+            "probableLocation": None,
+            "retryable": failure_type != "product_failure",
+            "evidence": evidence,
+        }
+    return check, failure
+
+
+def build_verify_result(
+    repository: Path,
+    profile: str,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> dict[str, Any]:
+    started = utc_now()
+    check, failure = run_yaxunit_adapter(
+        repository.resolve(), check_id, adapter, output_directory
+    )
+    status = failure["type"] if failure else "pass"
+    finished = utc_now()
+    return {
+        "schemaVersion": 1,
+        "runId": "verify-" + started.strftime("%Y%m%dT%H%M%S%fZ"),
+        "status": status,
+        "profile": profile,
+        "startedAtUtc": iso_utc(started),
+        "finishedAtUtc": iso_utc(finished),
+        "summary": check["summary"],
+        "checks": [check],
+        "failures": [failure] if failure else [],
+        "uncoveredRisks": [],
+        "recommendedAction": None if not failure else "Inspect check evidence.",
+        "evidence": [],
+    }
+
+
+def write_verify_result(
+    result: dict[str, Any], output_directory: Path
+) -> tuple[Path, Path]:
+    output_directory.mkdir(parents=True, exist_ok=True)
+    json_path = output_directory / "result.json"
+    markdown_path = output_directory / "report.md"
+    json_path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    markdown_path.write_text(
+        "# 1C test result\n\n"
+        f"- Status: `{result['status']}`\n"
+        f"- Summary: {result['summary']}\n",
+        encoding="utf-8",
+    )
+    result["evidence"] = [
+        {"kind": "json", "path": json_path.as_posix(), "sha256": None},
+        {"kind": "markdown", "path": markdown_path.as_posix(), "sha256": None},
+    ]
+    json_path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return json_path, markdown_path
+
+
 def plan_command(args: argparse.Namespace) -> int:
     repository = Path(args.repository).resolve()
     policy = read_json(Path(args.policy).resolve())
@@ -765,6 +1009,20 @@ def doctor_command(args: argparse.Namespace) -> int:
     print(f"Doctor JSON: {json_path}")
     print(f"Doctor Markdown: {markdown_path}")
     return EXIT_SUCCESS if result["status"] == "ready" else EXIT_NOT_READY
+
+
+def verify_command(args: argparse.Namespace) -> int:
+    repository = Path(args.repository).resolve()
+    adapter = load_verify_adapter(Path(args.config).resolve(), args.check)
+    output_directory = Path(args.output).resolve()
+    result = build_verify_result(
+        repository, args.profile, args.check, adapter, output_directory
+    )
+    json_path, markdown_path = write_verify_result(result, output_directory)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(f"Result JSON: {json_path}")
+    print(f"Report Markdown: {markdown_path}")
+    return EXIT_SUCCESS if result["status"] == "pass" else 1
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -801,6 +1059,16 @@ def create_parser() -> argparse.ArgumentParser:
         default="artifacts/onec-test",
     )
     doctor_parser.set_defaults(handler=doctor_command)
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help="Run one configured verification adapter.",
+    )
+    verify_parser.add_argument("--repository", default=".")
+    verify_parser.add_argument("--profile", required=True)
+    verify_parser.add_argument("--config", required=True)
+    verify_parser.add_argument("--check", required=True)
+    verify_parser.add_argument("--output", default="artifacts/onec-test")
+    verify_parser.set_defaults(handler=verify_command)
     return parser
 
 

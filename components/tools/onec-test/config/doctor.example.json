@@ -25,7 +25,8 @@
       "kind": "executable",
       "path": null,
       "environment": "BSL_LS_PATH",
-      "commands": ["bsl-language-server"]
+      "commands": ["bsl-language-server"],
+      "versionCommand": ["{path}", "--version"]
     }
   }
 }

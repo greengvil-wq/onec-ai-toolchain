@@ -145,6 +145,61 @@ class DoctorTests(unittest.TestCase):
             ".".join(str(item) for item in sys.version_info[:3]),
         )
 
+    def test_version_command_records_component_version(self) -> None:
+        component = self.repository / "component.jar"
+        component.write_text("", encoding="utf-8")
+        requirements = {
+            "bsl_language_server": {
+                "required": True,
+                "kind": "executable",
+                "path": str(component),
+                "versionCommand": [
+                    sys.executable,
+                    "-c",
+                    "print('version: 1.0.3')",
+                    "{path}",
+                ],
+            }
+        }
+
+        result = ONEC_TEST.build_doctor_result(
+            self.repository,
+            "onec-development",
+            requirements,
+        )
+        bsl = next(
+            check
+            for check in result["checks"]
+            if check["id"] == "bsl_language_server"
+        )
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(bsl["version"], "version: 1.0.3")
+
+    def test_failed_required_version_command_blocks_environment(self) -> None:
+        component = self.repository / "component.jar"
+        component.write_text("", encoding="utf-8")
+        requirements = {
+            "bsl_language_server": {
+                "required": True,
+                "kind": "executable",
+                "path": str(component),
+                "versionCommand": [
+                    sys.executable,
+                    "-c",
+                    "raise SystemExit(9)",
+                ],
+            }
+        }
+
+        result = ONEC_TEST.build_doctor_result(
+            self.repository,
+            "onec-development",
+            requirements,
+        )
+
+        self.assertEqual(result["status"], "not_ready")
+
 
 if __name__ == "__main__":
     unittest.main()

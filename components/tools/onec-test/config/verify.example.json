@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "adapters": {
+    "target_yaxunit": {
+      "kind": "yaxunit",
+      "command": [
+        "powershell.exe",
+        "-NoProfile",
+        "-File",
+        "{repository}/scripts/run-yaxunit-smoke.ps1",
+        "-EnterpriseExe",
+        "PATH_TO_1CV8C",
+        "-Infobase",
+        "TEST_INFOBASE",
+        "-UserName",
+        "TEST_USER",
+        "-TestExtension",
+        "TEST_EXTENSION"
+      ],
+      "resultGlob": "temp/yaxunit_results/*/run-result.json",
+      "timeoutSeconds": 600
+    }
+  }
+}
