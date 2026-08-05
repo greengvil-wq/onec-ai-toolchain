@@ -9,7 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -801,11 +801,110 @@ def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
         isinstance(item, str) and item for item in command
     ):
         raise InputError(f"verify adapter command is invalid: {check_id}")
-    if adapter.get("kind") != "yaxunit":
+    if adapter.get("kind") not in {"yaxunit", "bsl", "command"}:
         raise InputError(f"unsupported verify adapter kind: {check_id}")
-    if not isinstance(adapter.get("resultGlob"), str):
+    if adapter.get("kind") == "yaxunit" and not isinstance(
+        adapter.get("resultGlob"), str
+    ):
         raise InputError(f"verify adapter resultGlob is required: {check_id}")
+    if adapter.get("kind") == "bsl" and not isinstance(
+        adapter.get("resultFile"), str
+    ):
+        raise InputError(f"verify adapter resultFile is required: {check_id}")
+    failure_type = adapter.get("failureType", "infra_failure")
+    if adapter.get("kind") == "command" and failure_type not in {
+        "product_failure",
+        "test_failure",
+        "infra_failure",
+    }:
+        raise InputError(
+            f"verify adapter failureType is invalid: {check_id}"
+        )
     return adapter
+
+
+def run_command_adapter(
+    repository: Path,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    started = utc_now()
+    check_directory = output_directory / check_id
+    check_directory.mkdir(parents=True, exist_ok=True)
+    replacements = {
+        "{repository}": str(repository),
+        "{output}": str(check_directory),
+    }
+
+    def replace(value: str) -> str:
+        for marker, replacement in replacements.items():
+            value = value.replace(marker, replacement)
+        return value
+
+    command = [replace(item) for item in adapter["command"]]
+    timeout = int(adapter.get("timeoutSeconds", 600))
+    try:
+        process = subprocess.run(
+            command,
+            cwd=repository,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+        execution_error = None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        process = None
+        execution_error = str(error)
+
+    log_path = check_directory / "command.log"
+    log_path.write_text(
+        "STDOUT\n"
+        + (process.stdout if process else "")
+        + "\nSTDERR\n"
+        + (process.stderr if process else ""),
+        encoding="utf-8",
+    )
+    duration_ms = int((utc_now() - started).total_seconds() * 1000)
+    evidence = [log_path.as_posix()]
+    failure = None
+    if execution_error:
+        status = "error"
+        summary = f"Command adapter could not run: {execution_error}"
+        failure_type = "infra_failure"
+    elif process.returncode == 0:
+        status = "pass"
+        summary = adapter.get(
+            "successSummary", f"Command check passed: {check_id}."
+        )
+        failure_type = None
+    else:
+        status = "fail"
+        summary = adapter.get(
+            "failureSummary",
+            f"Command check failed with code {process.returncode}: {check_id}.",
+        )
+        failure_type = adapter.get("failureType", "infra_failure")
+
+    if failure_type:
+        failure = {
+            "type": failure_type,
+            "checkId": check_id,
+            "summary": summary,
+            "probableLocation": None,
+            "retryable": failure_type != "product_failure",
+            "evidence": evidence,
+        }
+    return {
+        "id": check_id,
+        "status": status,
+        "durationMs": duration_ms,
+        "summary": summary,
+        "evidence": evidence,
+    }, failure
 
 
 def latest_result(repository: Path, pattern: str, started: datetime) -> Path | None:
@@ -920,6 +1019,148 @@ def run_yaxunit_adapter(
     return check, failure
 
 
+def diagnostic_fingerprint(file_path: str, diagnostic: dict[str, Any]) -> str:
+    return "|".join(
+        [
+            file_path,
+            str(diagnostic.get("severity")),
+            str(diagnostic.get("code")),
+            str(diagnostic.get("message")),
+        ]
+    )
+
+
+def bsl_diagnostics(report: dict[str, Any]) -> list[dict[str, Any]]:
+    result = []
+    for file_info in report.get("fileinfos", []):
+        file_path = str(file_info.get("path", ""))
+        for diagnostic in file_info.get("diagnostics", []):
+            result.append(
+                {
+                    "file": file_path,
+                    "severity": diagnostic.get("severity"),
+                    "code": diagnostic.get("code"),
+                    "message": diagnostic.get("message"),
+                    "fingerprint": diagnostic_fingerprint(
+                        file_path, diagnostic
+                    ),
+                }
+            )
+    return result
+
+
+def run_bsl_adapter(
+    repository: Path,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    started = utc_now()
+    check_directory = output_directory / check_id
+    check_directory.mkdir(parents=True, exist_ok=True)
+    replacements = {
+        "{repository}": str(repository),
+        "{output}": str(check_directory),
+    }
+
+    def replace(value: str) -> str:
+        for marker, replacement in replacements.items():
+            value = value.replace(marker, replacement)
+        return value
+
+    command = [replace(item) for item in adapter["command"]]
+    report_path = Path(replace(adapter["resultFile"]))
+    if not report_path.is_absolute():
+        report_path = repository / report_path
+    baseline_value = adapter.get("baselineFile")
+    baseline_path = Path(replace(baseline_value)) if baseline_value else None
+    if baseline_path and not baseline_path.is_absolute():
+        baseline_path = repository / baseline_path
+    timeout = int(adapter.get("timeoutSeconds", 600))
+    try:
+        process = subprocess.run(
+            command,
+            cwd=repository,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+        execution_error = None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        process = None
+        execution_error = str(error)
+
+    log_path = check_directory / "command.log"
+    log_path.write_text(
+        "STDOUT\n"
+        + (process.stdout if process else "")
+        + "\nSTDERR\n"
+        + (process.stderr if process else ""),
+        encoding="utf-8",
+    )
+    duration_ms = int((utc_now() - started).total_seconds() * 1000)
+    evidence = [log_path.as_posix()]
+    failure = None
+    if execution_error:
+        summary = f"BSL adapter could not run: {execution_error}"
+        status = "error"
+        failure_type = "infra_failure"
+    elif process.returncode != 0:
+        summary = f"BSL analyzer exited with code {process.returncode}."
+        status = "error"
+        failure_type = "infra_failure"
+    elif not report_path.is_file():
+        summary = "BSL analyzer did not produce its JSON report."
+        status = "error"
+        failure_type = "test_failure"
+    else:
+        report = read_json(report_path)
+        evidence.append(report_path.as_posix())
+        diagnostics = bsl_diagnostics(report)
+        baseline = (
+            bsl_diagnostics(read_json(baseline_path))
+            if baseline_path and baseline_path.is_file()
+            else []
+        )
+        baseline_ids = Counter(item["fingerprint"] for item in baseline)
+        severities = set(adapter.get("failureSeverities", ["Error"]))
+        new_failures = []
+        for item in diagnostics:
+            if item["severity"] not in severities:
+                continue
+            fingerprint = item["fingerprint"]
+            if baseline_ids[fingerprint] > 0:
+                baseline_ids[fingerprint] -= 1
+            else:
+                new_failures.append(item)
+        summary = (
+            f"BSL diagnostics: {len(diagnostics)} total, "
+            f"{len(new_failures)} new blocking."
+        )
+        status = "pass" if not new_failures else "fail"
+        failure_type = None if not new_failures else "product_failure"
+
+    if failure_type:
+        failure = {
+            "type": failure_type,
+            "checkId": check_id,
+            "summary": summary,
+            "probableLocation": None,
+            "retryable": failure_type != "product_failure",
+            "evidence": evidence,
+        }
+    return {
+        "id": check_id,
+        "status": status,
+        "durationMs": duration_ms,
+        "summary": summary,
+        "evidence": evidence,
+    }, failure
+
+
 def build_verify_result(
     repository: Path,
     profile: str,
@@ -928,7 +1169,13 @@ def build_verify_result(
     output_directory: Path,
 ) -> dict[str, Any]:
     started = utc_now()
-    check, failure = run_yaxunit_adapter(
+    runners = {
+        "yaxunit": run_yaxunit_adapter,
+        "bsl": run_bsl_adapter,
+        "command": run_command_adapter,
+    }
+    runner = runners[adapter["kind"]]
+    check, failure = runner(
         repository.resolve(), check_id, adapter, output_directory
     )
     status = failure["type"] if failure else "pass"
@@ -945,6 +1192,66 @@ def build_verify_result(
         "failures": [failure] if failure else [],
         "uncoveredRisks": [],
         "recommendedAction": None if not failure else "Inspect check evidence.",
+        "evidence": [],
+    }
+
+
+def build_verify_suite(
+    repository: Path,
+    profile: str,
+    check_ids: Sequence[str],
+    config_path: Path,
+    output_directory: Path,
+) -> dict[str, Any]:
+    if not check_ids:
+        raise InputError("At least one verify check is required")
+    started = utc_now()
+    checks = []
+    failures = []
+    for check_id in check_ids:
+        adapter = load_verify_adapter(config_path, check_id)
+        runners = {
+            "yaxunit": run_yaxunit_adapter,
+            "bsl": run_bsl_adapter,
+            "command": run_command_adapter,
+        }
+        runner = runners[adapter["kind"]]
+        check, failure = runner(
+            repository.resolve(), check_id, adapter, output_directory
+        )
+        checks.append(check)
+        if failure:
+            failures.append(failure)
+
+    priority = [
+        "product_failure",
+        "test_failure",
+        "infra_failure",
+        "insufficient_coverage",
+    ]
+    status = next(
+        (
+            candidate
+            for candidate in priority
+            if any(item["type"] == candidate for item in failures)
+        ),
+        "pass",
+    )
+    finished = utc_now()
+    passed = sum(check["status"] == "pass" for check in checks)
+    summary = f"Verification checks passed: {passed}/{len(checks)}."
+    return {
+        "schemaVersion": 1,
+        "runId": "verify-" + started.strftime("%Y%m%dT%H%M%S%fZ"),
+        "status": status,
+        "profile": profile,
+        "startedAtUtc": iso_utc(started),
+        "finishedAtUtc": iso_utc(finished),
+        "summary": summary,
+        "checks": checks,
+        "failures": failures,
+        "uncoveredRisks": [],
+        "recommendedAction": None if not failures else "Inspect check evidence.",
         "evidence": [],
     }
 
@@ -1013,11 +1320,49 @@ def doctor_command(args: argparse.Namespace) -> int:
 
 def verify_command(args: argparse.Namespace) -> int:
     repository = Path(args.repository).resolve()
-    adapter = load_verify_adapter(Path(args.config).resolve(), args.check)
     output_directory = Path(args.output).resolve()
-    result = build_verify_result(
-        repository, args.profile, args.check, adapter, output_directory
+    requested_checks = list(args.check or [])
+    required_checks = []
+    if args.plan:
+        plan = read_json(Path(args.plan).resolve())
+        required_checks = [
+            item["id"]
+            for item in plan.get("checks", [])
+            if item.get("required") is True
+        ]
+    if not requested_checks:
+        raise InputError("At least one --check is required")
+    result = build_verify_suite(
+        repository,
+        args.profile,
+        requested_checks,
+        Path(args.config).resolve(),
+        output_directory,
     )
+    uncovered = [
+        check_id
+        for check_id in required_checks
+        if check_id not in requested_checks
+    ]
+    if uncovered:
+        result["uncoveredRisks"] = uncovered
+        if result["status"] == "pass":
+            result["status"] = "insufficient_coverage"
+        result["summary"] += (
+            " Required checks not run: " + ", ".join(uncovered) + "."
+        )
+        result["failures"].append(
+            {
+                "type": "insufficient_coverage",
+                "checkId": None,
+                "summary": "Required checks were not run: "
+                + ", ".join(uncovered),
+                "probableLocation": None,
+                "retryable": True,
+                "evidence": [],
+            }
+        )
+        result["recommendedAction"] = "Configure and run all required checks."
     json_path, markdown_path = write_verify_result(result, output_directory)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print(f"Result JSON: {json_path}")
@@ -1066,7 +1411,17 @@ def create_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--repository", default=".")
     verify_parser.add_argument("--profile", required=True)
     verify_parser.add_argument("--config", required=True)
-    verify_parser.add_argument("--check", required=True)
+    verify_parser.add_argument(
+        "--plan",
+        default=None,
+        help="Optional plan.json used to enforce required-check coverage.",
+    )
+    verify_parser.add_argument(
+        "--check",
+        action="append",
+        required=False,
+        help="Configured check id; repeat the option to run a suite.",
+    )
     verify_parser.add_argument("--output", default="artifacts/onec-test")
     verify_parser.set_defaults(handler=verify_command)
     return parser

@@ -12,6 +12,7 @@ $SkillsPath = Join-Path $Root 'components/skills'
 $OnecTestPath = Join-Path $Root 'components/tools/onec-test'
 $OnecTestSchemasPath = Join-Path $OnecTestPath 'schemas'
 $OnecTestExamplesPath = Join-Path $OnecTestPath 'examples'
+$OnecTestPowerShellPath = Join-Path $OnecTestPath 'powershell'
 
 function Read-JsonFile {
     param(
@@ -303,6 +304,31 @@ if ((Test-Path -LiteralPath $OnecTestRuntime -PathType Leaf) -and
 
         if ($LASTEXITCODE -ne 0) {
             $Failures.Add("onec-test unit tests failed with exit code $LASTEXITCODE")
+        }
+    }
+}
+
+if (-not (Test-Path -LiteralPath $OnecTestPowerShellPath -PathType Container)) {
+    $Failures.Add("Missing onec-test PowerShell helpers: $OnecTestPowerShellPath")
+}
+else {
+    foreach ($PowerShellFile in @(Get-ChildItem -LiteralPath $OnecTestPowerShellPath -Filter '*.ps1' -File)) {
+        $Bytes = [System.IO.File]::ReadAllBytes($PowerShellFile.FullName)
+        $HasUtf8Bom = $Bytes.Length -ge 3 -and
+            $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF
+        if (-not $HasUtf8Bom) {
+            $Failures.Add("PowerShell helper must use UTF-8 BOM: $($PowerShellFile.Name)")
+        }
+
+        $Tokens = $null
+        $ParseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            $PowerShellFile.FullName,
+            [ref]$Tokens,
+            [ref]$ParseErrors
+        ) | Out-Null
+        foreach ($ParseError in @($ParseErrors)) {
+            $Failures.Add("PowerShell syntax error in $($PowerShellFile.Name): $($ParseError.Message)")
         }
     }
 }

@@ -1,6 +1,26 @@
 {
   "schemaVersion": 1,
   "adapters": {
+    "bsl_syntax": {
+      "kind": "bsl",
+      "command": [
+        "java",
+        "-jar",
+        "PATH_TO_BSL_LANGUAGE_SERVER_JAR",
+        "--analyze",
+        "--srcDir",
+        "{repository}/src/cf",
+        "--outputDir",
+        "{output}",
+        "--reporter",
+        "json",
+        "--silent"
+      ],
+      "resultFile": "{output}/bsl-json.json",
+      "baselineFile": "artifacts/onec-test/bsl-baseline.json",
+      "failureSeverities": ["Error"],
+      "timeoutSeconds": 600
+    },
     "target_yaxunit": {
       "kind": "yaxunit",
       "command": [
@@ -18,6 +38,69 @@
         "TEST_EXTENSION"
       ],
       "resultGlob": "temp/yaxunit_results/*/run-result.json",
+      "timeoutSeconds": 600
+    },
+    "git_diff_check": {
+      "kind": "command",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "failureType": "product_failure",
+      "successSummary": "Git diff check passed.",
+      "timeoutSeconds": 60
+    },
+    "partial_load": {
+      "kind": "command",
+      "command": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "{repository}/tools/onec_test_support/verify-partial-load.ps1",
+        "-DesignerExe",
+        "PATH_TO_1CV8",
+        "-InfobaseKind",
+        "File",
+        "-Infobase",
+        "PATH_TO_TEST_INFOBASE",
+        "-ConfigDir",
+        "{repository}/src/cf",
+        "-Files",
+        "RELATIVE_METADATA_FILE,RELATIVE_MODULE_FILE",
+        "-UserName",
+        "TEST_USER",
+        "-OutputDirectory",
+        "{output}"
+      ],
+      "failureType": "infra_failure",
+      "successSummary": "Partial XML load passed and ConfigDumpInfo.xml was preserved.",
+      "timeoutSeconds": 600
+    },
+    "update_db_cfg": {
+      "kind": "command",
+      "command": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "{repository}/tools/onec_test_support/verify-update-db.ps1",
+        "-DesignerExe",
+        "PATH_TO_1CV8",
+        "-InfobaseKind",
+        "File",
+        "-Infobase",
+        "PATH_TO_TEST_INFOBASE",
+        "-UserName",
+        "TEST_USER",
+        "-OutputDirectory",
+        "{output}"
+      ],
+      "failureType": "infra_failure",
+      "successSummary": "Database configuration update passed.",
       "timeoutSeconds": 600
     }
   }

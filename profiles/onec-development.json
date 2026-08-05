@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 3,
+  "version": 4,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
@@ -35,6 +35,10 @@
     {
       "source": "components/tools/onec-test/runtime/onec_test.py",
       "target": "tools/onec_test.py"
+    },
+    {
+      "source": "components/tools/onec-test/powershell",
+      "target": "tools/onec_test_support"
     },
     {
       "source": "components/policies/onec-development/test-policy.json",
