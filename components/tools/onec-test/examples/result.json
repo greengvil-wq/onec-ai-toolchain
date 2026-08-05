@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "runId": "20260805-090000-example",
+  "status": "pass",
+  "profile": "onec-development",
+  "startedAtUtc": "2026-08-05T06:00:00Z",
+  "finishedAtUtc": "2026-08-05T06:00:12Z",
+  "summary": "Все обязательные проверки выполнены успешно.",
+  "checks": [
+    {
+      "id": "git_diff_check",
+      "status": "pass",
+      "durationMs": 120,
+      "summary": "Диапазон Git и список изменений получены.",
+      "evidence": [
+        "runs/20260805-090000-example/change.json"
+      ]
+    },
+    {
+      "id": "bsl_syntax",
+      "status": "pass",
+      "durationMs": 11880,
+      "summary": "Диагностические ошибки не обнаружены.",
+      "evidence": [
+        "runs/20260805-090000-example/bsl-diagnostics.json"
+      ]
+    }
+  ],
+  "failures": [],
+  "uncoveredRisks": [],
+  "recommendedAction": null,
+  "evidence": [
+    {
+      "kind": "json",
+      "path": "runs/20260805-090000-example/result.json",
+      "sha256": null
+    },
+    {
+      "kind": "markdown",
+      "path": "runs/20260805-090000-example/report.md",
+      "sha256": null
+    }
+  ]
+}

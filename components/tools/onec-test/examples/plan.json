@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "runId": "20260805-090000-example",
+  "profile": "onec-development",
+  "change": {
+    "base": "HEAD~1",
+    "head": "HEAD",
+    "files": [
+      "src/cf/CommonModules/ExampleServer/Ext/Module.bsl"
+    ]
+  },
+  "risk": "high",
+  "checks": [
+    {
+      "id": "git_diff_check",
+      "required": true,
+      "requiredBy": [
+        "policy:always"
+      ],
+      "targets": [
+        "HEAD~1..HEAD"
+      ]
+    },
+    {
+      "id": "bsl_syntax",
+      "required": true,
+      "requiredBy": [
+        "path_rule:bsl_source"
+      ],
+      "targets": [
+        "src/cf/CommonModules/ExampleServer/Ext/Module.bsl"
+      ]
+    },
+    {
+      "id": "target_yaxunit",
+      "required": true,
+      "requiredBy": [
+        "path_rule:bsl_source"
+      ],
+      "targets": [
+        "CommonModule.ExampleServer"
+      ]
+    }
+  ],
+  "coverage": {
+    "status": "sufficient",
+    "uncoveredRisks": []
+  },
+  "advisor": {
+    "status": "disabled",
+    "model": null,
+    "confidence": null,
+    "addedChecks": [],
+    "reasons": [
+      "Детерминированный план сформирован без AI-советника."
+    ]
+  }
+}

@@ -9,6 +9,38 @@ $Failures = New-Object 'System.Collections.Generic.List[string]'
 
 $ProfilesPath = Join-Path $Root 'profiles'
 $SkillsPath = Join-Path $Root 'components/skills'
+$OnecTestPath = Join-Path $Root 'components/tools/onec-test'
+$OnecTestSchemasPath = Join-Path $OnecTestPath 'schemas'
+$OnecTestExamplesPath = Join-Path $OnecTestPath 'examples'
+
+function Read-JsonFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    return Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
+function Test-RequiredProperties {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Value,
+
+        [Parameter(Mandatory = $true)]
+        [object[]]$Required,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Context
+    )
+
+    $PropertyNames = @($Value.PSObject.Properties.Name)
+    foreach ($Property in $Required) {
+        if ($PropertyNames -notcontains [string]$Property) {
+            $Failures.Add("Missing property '$Property' in $Context")
+        }
+    }
+}
 
 if (-not (Test-Path -LiteralPath $ProfilesPath -PathType Container)) {
     throw "Profiles directory not found: $ProfilesPath"
@@ -85,6 +117,119 @@ foreach ($Skill in $Skills) {
     }
 }
 
+$PlanSchemaPath = Join-Path $OnecTestSchemasPath 'plan.schema.json'
+$ResultSchemaPath = Join-Path $OnecTestSchemasPath 'result.schema.json'
+$PlanExamplePath = Join-Path $OnecTestExamplesPath 'plan.json'
+$ResultExamplePath = Join-Path $OnecTestExamplesPath 'result.json'
+
+$ContractFiles = @(
+    $PlanSchemaPath,
+    $ResultSchemaPath,
+    $PlanExamplePath,
+    $ResultExamplePath
+)
+
+foreach ($ContractFile in $ContractFiles) {
+    if (-not (Test-Path -LiteralPath $ContractFile -PathType Leaf)) {
+        $Failures.Add("Missing onec-test contract file: $ContractFile")
+    }
+}
+
+if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq $ContractFiles.Count) {
+    try {
+        $PlanSchema = Read-JsonFile -Path $PlanSchemaPath
+        $ResultSchema = Read-JsonFile -Path $ResultSchemaPath
+        $PlanExample = Read-JsonFile -Path $PlanExamplePath
+        $ResultExample = Read-JsonFile -Path $ResultExamplePath
+
+        if ($PlanSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in plan.schema.json')
+        }
+
+        if ($ResultSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in result.schema.json')
+        }
+
+        if ($PlanSchema.properties.schemaVersion.const -ne 1 -or
+            $ResultSchema.properties.schemaVersion.const -ne 1) {
+            $Failures.Add('onec-test schemaVersion must be 1')
+        }
+
+        Test-RequiredProperties `
+            -Value $PlanExample `
+            -Required @($PlanSchema.required) `
+            -Context 'examples/plan.json'
+
+        Test-RequiredProperties `
+            -Value $ResultExample `
+            -Required @($ResultSchema.required) `
+            -Context 'examples/result.json'
+
+        if ($PlanExample.schemaVersion -ne $PlanSchema.properties.schemaVersion.const) {
+            $Failures.Add('Schema version mismatch in examples/plan.json')
+        }
+
+        if ($ResultExample.schemaVersion -ne $ResultSchema.properties.schemaVersion.const) {
+            $Failures.Add('Schema version mismatch in examples/result.json')
+        }
+
+        $AllowedRisks = @($PlanSchema.properties.risk.enum)
+        if ($AllowedRisks -notcontains [string]$PlanExample.risk) {
+            $Failures.Add("Invalid risk '$($PlanExample.risk)' in examples/plan.json")
+        }
+
+        $AllowedCoverageStatuses = @($PlanSchema.properties.coverage.properties.status.enum)
+        if ($AllowedCoverageStatuses -notcontains [string]$PlanExample.coverage.status) {
+            $Failures.Add("Invalid coverage status '$($PlanExample.coverage.status)' in examples/plan.json")
+        }
+
+        if (@($PlanExample.checks).Count -eq 0) {
+            $Failures.Add('No checks in examples/plan.json')
+        }
+
+        foreach ($Check in @($PlanExample.checks)) {
+            Test-RequiredProperties `
+                -Value $Check `
+                -Required @($PlanSchema.'$defs'.check.required) `
+                -Context "plan check '$($Check.id)'"
+
+            if ($Check.required -and @($Check.requiredBy).Count -eq 0) {
+                $Failures.Add("Required check '$($Check.id)' has no requiredBy reasons")
+            }
+        }
+
+        $AllowedResultStatuses = @($ResultSchema.properties.status.enum)
+        if ($AllowedResultStatuses -notcontains [string]$ResultExample.status) {
+            $Failures.Add("Invalid status '$($ResultExample.status)' in examples/result.json")
+        }
+
+        $AllowedCheckStatuses = @($ResultSchema.'$defs'.checkResult.properties.status.enum)
+        foreach ($Check in @($ResultExample.checks)) {
+            Test-RequiredProperties `
+                -Value $Check `
+                -Required @($ResultSchema.'$defs'.checkResult.required) `
+                -Context "result check '$($Check.id)'"
+
+            if ($AllowedCheckStatuses -notcontains [string]$Check.status) {
+                $Failures.Add("Invalid check status '$($Check.status)' in examples/result.json")
+            }
+
+            if ([long]$Check.durationMs -lt 0) {
+                $Failures.Add("Negative duration for check '$($Check.id)' in examples/result.json")
+            }
+        }
+
+        if ($ResultExample.status -eq 'pass' -and
+            (@($ResultExample.failures).Count -gt 0 -or
+             @($ResultExample.uncoveredRisks).Count -gt 0)) {
+            $Failures.Add('Passing result cannot contain failures or uncovered risks')
+        }
+    }
+    catch {
+        $Failures.Add("Invalid onec-test contract: $($_.Exception.Message)")
+    }
+}
+
 if ($Failures.Count -gt 0) {
     foreach ($Failure in $Failures) {
         Write-Error $Failure
@@ -92,4 +237,4 @@ if ($Failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count)."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 2."
