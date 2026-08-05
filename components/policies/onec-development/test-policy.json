@@ -54,6 +54,9 @@
                            "contains":  [
                                             "/commonmodules/"
                                         ],
+                           "exclude_contains":  [
+                                                    "src/tests/"
+                                                ],
                            "checks":  [
                                           "dependent_tests"
                                       ]

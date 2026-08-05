@@ -143,6 +143,25 @@ class PlanTests(unittest.TestCase):
             integration["requiredBy"],
         )
 
+    def test_test_module_does_not_require_dependent_tests(self) -> None:
+        path = "src/tests/Approval/CommonModules/TestApproval/Ext/Module.bsl"
+        change = self.create_change(
+            path,
+            "Процедура Тест() Экспорт\nКонецПроцедуры\n",
+            {
+                path: (
+                    "Процедура Тест() Экспорт\n"
+                    "    ЮТест.ОжидаетЧто(Истина).Равно(Истина);\n"
+                    "КонецПроцедуры\n"
+                )
+            },
+        )
+        plan = self.build(change)
+        ids = self.check_ids(plan)
+
+        self.assertIn("target_yaxunit", ids)
+        self.assertNotIn("dependent_tests", ids)
+
     def test_form_and_common_module_merge_required_checks(self) -> None:
         initial = "src/cf/CommonModules/Example/Ext/Module.bsl"
         form = "src/cf/Documents/Order/Forms/DocumentForm/Ext/Form.xml"

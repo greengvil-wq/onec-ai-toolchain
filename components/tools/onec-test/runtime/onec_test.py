@@ -179,6 +179,12 @@ def normalize_path(value: str) -> str:
 
 def path_matches(path: str, rule: dict[str, Any]) -> bool:
     normalized = normalize_path(path)
+    excluded_fragments = [
+        str(fragment).lower()
+        for fragment in rule.get("exclude_contains", [])
+    ]
+    if any(item in normalized for item in excluded_fragments):
+        return False
     suffixes = [
         str(suffix).lower()
         for suffix in rule.get("suffixes", [])
