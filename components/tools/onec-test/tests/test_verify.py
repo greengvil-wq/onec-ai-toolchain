@@ -209,6 +209,34 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertEqual(result["status"], "product_failure")
         self.assertEqual(result["checks"][0]["status"], "fail")
 
+    def test_xml_adapter_validates_well_formed_files(self) -> None:
+        xml_path = self.repository / "Configuration.xml"
+        xml_path.write_text("<Configuration><Name>Test</Name></Configuration>", encoding="utf-8")
+        result = ONEC_TEST.build_verify_result(
+            self.repository,
+            "onec-development",
+            "xml_validate",
+            {"kind": "xml", "files": ["Configuration.xml"]},
+            self.repository / "artifacts",
+        )
+
+        self.assertEqual(result["status"], "pass")
+        self.assertIn("1 files", result["summary"])
+
+    def test_xml_adapter_reports_malformed_file(self) -> None:
+        xml_path = self.repository / "Configuration.xml"
+        xml_path.write_text("<Configuration>", encoding="utf-8")
+        result = ONEC_TEST.build_verify_result(
+            self.repository,
+            "onec-development",
+            "xml_validate",
+            {"kind": "xml", "files": ["Configuration.xml"]},
+            self.repository / "artifacts",
+        )
+
+        self.assertEqual(result["status"], "product_failure")
+        self.assertEqual(result["failures"][0]["type"], "product_failure")
+
     def test_verify_suite_combines_configured_checks(self) -> None:
         baseline_dir = self.repository / "baseline-output"
         subprocess.run(

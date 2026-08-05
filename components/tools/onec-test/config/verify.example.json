@@ -21,6 +21,12 @@
       "failureSeverities": ["Error"],
       "timeoutSeconds": 600
     },
+    "xml_validate": {
+      "kind": "xml",
+      "files": [
+        "src/cf/Configuration.xml"
+      ]
+    },
     "target_yaxunit": {
       "kind": "yaxunit",
       "command": [

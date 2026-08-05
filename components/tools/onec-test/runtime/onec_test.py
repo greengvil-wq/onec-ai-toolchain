@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as element_tree
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -802,13 +803,21 @@ def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
     adapter = adapters.get(check_id)
     if not isinstance(adapter, dict):
         raise InputError(f"verify adapter is not configured: {check_id}")
-    command = adapter.get("command")
-    if not isinstance(command, list) or not all(
-        isinstance(item, str) and item for item in command
-    ):
-        raise InputError(f"verify adapter command is invalid: {check_id}")
-    if adapter.get("kind") not in {"yaxunit", "bsl", "command"}:
+    kind = adapter.get("kind")
+    if kind not in {"yaxunit", "bsl", "command", "xml"}:
         raise InputError(f"unsupported verify adapter kind: {check_id}")
+    if kind != "xml":
+        command = adapter.get("command")
+        if not isinstance(command, list) or not all(
+            isinstance(item, str) and item for item in command
+        ):
+            raise InputError(f"verify adapter command is invalid: {check_id}")
+    if kind == "xml":
+        files = adapter.get("files")
+        if not isinstance(files, list) or not files or not all(
+            isinstance(item, str) and item for item in files
+        ):
+            raise InputError(f"verify adapter files are invalid: {check_id}")
     if adapter.get("kind") == "yaxunit" and not isinstance(
         adapter.get("resultGlob"), str
     ):
@@ -827,6 +836,60 @@ def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
             f"verify adapter failureType is invalid: {check_id}"
         )
     return adapter
+
+
+def run_xml_adapter(
+    repository: Path,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    started = utc_now()
+    check_directory = output_directory / check_id
+    check_directory.mkdir(parents=True, exist_ok=True)
+    results = []
+    for value in adapter["files"]:
+        path = Path(value.replace("{repository}", str(repository)))
+        if not path.is_absolute():
+            path = repository / path
+        try:
+            element_tree.parse(path)
+            results.append({"path": path.as_posix(), "valid": True, "error": None})
+        except (OSError, element_tree.ParseError) as error:
+            results.append(
+                {"path": path.as_posix(), "valid": False, "error": str(error)}
+            )
+
+    report_path = check_directory / "xml-validation.json"
+    report_path.write_text(
+        json.dumps({"files": results}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    invalid = [item for item in results if not item["valid"]]
+    duration_ms = int((utc_now() - started).total_seconds() * 1000)
+    evidence = [report_path.as_posix()]
+    if invalid:
+        summary = f"XML validation failed: {len(invalid)}/{len(results)} files."
+        failure = {
+            "type": "product_failure",
+            "checkId": check_id,
+            "summary": summary,
+            "probableLocation": invalid[0]["path"],
+            "retryable": False,
+            "evidence": evidence,
+        }
+        status = "fail"
+    else:
+        summary = f"XML validation passed: {len(results)} files."
+        failure = None
+        status = "pass"
+    return {
+        "id": check_id,
+        "status": status,
+        "durationMs": duration_ms,
+        "summary": summary,
+        "evidence": evidence,
+    }, failure
 
 
 def run_command_adapter(
@@ -1179,6 +1242,7 @@ def build_verify_result(
         "yaxunit": run_yaxunit_adapter,
         "bsl": run_bsl_adapter,
         "command": run_command_adapter,
+        "xml": run_xml_adapter,
     }
     runner = runners[adapter["kind"]]
     check, failure = runner(
@@ -1220,6 +1284,7 @@ def build_verify_suite(
             "yaxunit": run_yaxunit_adapter,
             "bsl": run_bsl_adapter,
             "command": run_command_adapter,
+            "xml": run_xml_adapter,
         }
         runner = runners[adapter["kind"]]
         check, failure = runner(
@@ -1433,7 +1498,15 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def configure_standard_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    configure_standard_streams()
     parser = create_parser()
     args = parser.parse_args(argv)
     try:
