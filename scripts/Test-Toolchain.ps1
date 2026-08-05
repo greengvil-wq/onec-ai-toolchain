@@ -230,6 +230,42 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
     }
 }
 
+$OnecTestRuntime = Join-Path $OnecTestPath 'runtime/onec_test.py'
+$OnecTestTests = Join-Path $OnecTestPath 'tests'
+
+if (-not (Test-Path -LiteralPath $OnecTestRuntime -PathType Leaf)) {
+    $Failures.Add("Missing onec-test runtime: $OnecTestRuntime")
+}
+
+if (-not (Test-Path -LiteralPath $OnecTestTests -PathType Container)) {
+    $Failures.Add("Missing onec-test tests: $OnecTestTests")
+}
+
+if ((Test-Path -LiteralPath $OnecTestRuntime -PathType Leaf) -and
+    (Test-Path -LiteralPath $OnecTestTests -PathType Container)) {
+    $PythonCommand = Get-Command 'py' -ErrorAction SilentlyContinue
+    $PythonArguments = @('-3')
+
+    if (-not $PythonCommand) {
+        $PythonCommand = Get-Command 'python' -ErrorAction SilentlyContinue
+        $PythonArguments = @()
+    }
+
+    if (-not $PythonCommand) {
+        $Failures.Add('Python 3 command not found for onec-test tests')
+    }
+    else {
+        & $PythonCommand.Source @PythonArguments `
+            -m unittest discover `
+            -s $OnecTestTests `
+            -p 'test_*.py'
+
+        if ($LASTEXITCODE -ne 0) {
+            $Failures.Add("onec-test unit tests failed with exit code $LASTEXITCODE")
+        }
+    }
+}
+
 if ($Failures.Count -gt 0) {
     foreach ($Failure in $Failures) {
         Write-Error $Failure

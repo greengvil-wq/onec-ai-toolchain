@@ -6,3 +6,5 @@ Thumbs.db
 *.tmp
 consumers/registry.local.json
 .toolchain-cache/
+__pycache__/
+*.py[cod]

@@ -4,7 +4,7 @@
 
 ## Состояние
 
-Сейчас зафиксирован только архитектурный контракт MVP. Исполняемый CLI ещё не реализован. Существующие `local-ai-testing/analyze_impact.py` и `local-ai-testing/build_test_plan.py` являются прототипами анализа и планирования и должны быть переиспользованы при реализации.
+Реализован первый исполняемый инкремент — детерминированная команда `plan`. Команды `doctor` и `verify` пока являются целевым интерфейсом следующих этапов. Существующие `local-ai-testing/analyze_impact.py` и `local-ai-testing/build_test_plan.py` сохраняются как прототипы до завершения миграции.
 
 ## Наблюдаемая проблема
 
@@ -23,9 +23,12 @@
 
 ```powershell
 py -3.14 tools/onec_test.py plan `
+    --repository . `
     --profile onec-development `
+    --policy config/test-policy.json `
     --base HEAD~1 `
-    --head HEAD
+    --head HEAD `
+    --output artifacts/onec-test
 
 py -3.14 tools/onec_test.py doctor `
     --profile onec-development
@@ -36,7 +39,9 @@ py -3.14 tools/onec_test.py verify `
     --head HEAD
 ```
 
-Команды приведены как целевой интерфейс и станут исполняемыми в следующих инкрементах.
+Команда `plan` уже исполняется. Команды `doctor` и `verify` приведены как целевой интерфейс следующих инкрементов.
+
+`plan` не требует Ollama и всегда сначала применяет детерминированную политику. Необязательный `--advisor-file` может только добавить проверки из разрешённого перечня.
 
 ## Контракты
 
