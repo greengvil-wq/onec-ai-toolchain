@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "runId": "doctor-20260805T070000000000Z",
+  "status": "ready",
+  "profile": "onec-development",
+  "startedAtUtc": "2026-08-05T07:00:00Z",
+  "finishedAtUtc": "2026-08-05T07:00:01Z",
+  "checks": [
+    {
+      "id": "git",
+      "required": true,
+      "status": "pass",
+      "summary": "Git repository is available.",
+      "resolvedPath": "C:/Program Files/Git/cmd/git.exe",
+      "version": "git version 2.x"
+    },
+    {
+      "id": "python",
+      "required": true,
+      "status": "pass",
+      "summary": "Supported Python runtime is available.",
+      "resolvedPath": "C:/Python/python.exe",
+      "version": "3.14.3"
+    },
+    {
+      "id": "platform_1c",
+      "required": false,
+      "status": "warn",
+      "summary": "Optional 1C platform was not found.",
+      "resolvedPath": null,
+      "version": null
+    }
+  ]
+}

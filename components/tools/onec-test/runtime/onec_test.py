@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -39,6 +42,36 @@ EXIT_SUCCESS = 0
 EXIT_INPUT_ERROR = 2
 EXIT_GIT_ERROR = 3
 EXIT_CONTRACT_ERROR = 4
+EXIT_NOT_READY = 5
+
+DEFAULT_DOCTOR_REQUIREMENTS: dict[str, dict[str, Any]] = {
+    "platform_1c": {
+        "required": False,
+        "kind": "executable",
+        "path": None,
+        "environment": "ONEC_PLATFORM_PATH",
+        "commands": ["1cv8", "1cv8c"],
+    },
+    "infobase": {
+        "required": False,
+        "kind": "path",
+        "path": None,
+        "environment": "ONEC_TEST_INFOBASE",
+    },
+    "yaxunit": {
+        "required": False,
+        "kind": "path",
+        "path": None,
+        "environment": "YAXUNIT_PATH",
+    },
+    "bsl_language_server": {
+        "required": False,
+        "kind": "executable",
+        "path": None,
+        "environment": "BSL_LS_PATH",
+        "commands": ["bsl-language-server"],
+    },
+}
 
 
 class InputError(RuntimeError):
@@ -424,6 +457,281 @@ def write_plan(
     return json_path, markdown_path
 
 
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso_utc(value: datetime) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def load_doctor_requirements(
+    config_path: Path | None,
+) -> dict[str, dict[str, Any]]:
+    requirements = {
+        key: dict(value)
+        for key, value in DEFAULT_DOCTOR_REQUIREMENTS.items()
+    }
+    if config_path is None:
+        return requirements
+
+    config = read_json(config_path)
+    if config.get("schemaVersion") != 1:
+        raise InputError("doctor config schemaVersion must be 1")
+
+    configured = config.get("requirements")
+    if not isinstance(configured, dict):
+        raise InputError("doctor config requirements must be an object")
+
+    unknown = sorted(set(configured) - set(requirements))
+    if unknown:
+        raise InputError(
+            "Unknown doctor requirements: " + ", ".join(unknown)
+        )
+
+    for name, override in configured.items():
+        if not isinstance(override, dict):
+            raise InputError(f"doctor requirement must be an object: {name}")
+        requirements[name].update(override)
+
+    return requirements
+
+
+def resolve_configured_path(
+    repository: Path,
+    requirement: dict[str, Any],
+) -> Path | None:
+    configured = requirement.get("path")
+    environment = requirement.get("environment")
+    value = configured or (os.environ.get(str(environment)) if environment else None)
+    if not value:
+        return None
+
+    path = Path(str(value)).expanduser()
+    if not path.is_absolute():
+        path = repository / path
+    return path.resolve()
+
+
+def discover_platform_1c() -> Path | None:
+    for root_name in ("ProgramFiles", "ProgramFiles(x86)"):
+        root = os.environ.get(root_name)
+        if not root:
+            continue
+        base = Path(root) / "1cv8"
+        candidates = sorted(
+            base.glob("*/bin/1cv8.exe"),
+            reverse=True,
+        )
+        if candidates:
+            return candidates[0].resolve()
+    return None
+
+
+def resolve_requirement(
+    repository: Path,
+    name: str,
+    requirement: dict[str, Any],
+) -> Path | None:
+    configured = resolve_configured_path(repository, requirement)
+    if configured is not None:
+        return configured
+
+    if name == "platform_1c":
+        discovered = discover_platform_1c()
+        if discovered is not None:
+            return discovered
+
+    if requirement.get("kind") == "executable":
+        for command in requirement.get("commands", []):
+            found = shutil.which(str(command))
+            if found:
+                return Path(found).resolve()
+
+    return None
+
+
+def external_requirement_check(
+    repository: Path,
+    name: str,
+    requirement: dict[str, Any],
+) -> dict[str, Any]:
+    required = bool(requirement.get("required", False))
+    kind = requirement.get("kind")
+    if kind not in {"path", "executable"}:
+        raise InputError(f"Unknown doctor requirement kind for {name}: {kind}")
+
+    resolved = resolve_requirement(repository, name, requirement)
+    exists = resolved is not None and resolved.exists()
+    if exists and kind == "executable" and not resolved.is_file():
+        exists = False
+
+    if exists:
+        return {
+            "id": name,
+            "required": required,
+            "status": "pass",
+            "summary": f"{name} is available.",
+            "resolvedPath": resolved.as_posix(),
+            "version": None,
+        }
+
+    status = "fail" if required else "warn"
+    qualifier = "Required" if required else "Optional"
+    return {
+        "id": name,
+        "required": required,
+        "status": status,
+        "summary": f"{qualifier} component {name} was not found.",
+        "resolvedPath": resolved.as_posix() if resolved else None,
+        "version": None,
+    }
+
+
+def build_doctor_result(
+    repository: Path,
+    profile: str,
+    requirements: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    started = utc_now()
+    repository = repository.resolve()
+    checks: list[dict[str, Any]] = []
+
+    git_path = shutil.which("git")
+    try:
+        git_version = run_git(repository, ["--version"]).strip()
+        run_git(repository, ["rev-parse", "--git-dir"])
+        checks.append(
+            {
+                "id": "git",
+                "required": True,
+                "status": "pass",
+                "summary": "Git repository is available.",
+                "resolvedPath": (
+                    Path(git_path).resolve().as_posix()
+                    if git_path
+                    else None
+                ),
+                "version": git_version,
+            }
+        )
+    except (GitError, InputError) as error:
+        checks.append(
+            {
+                "id": "git",
+                "required": True,
+                "status": "fail",
+                "summary": str(error),
+                "resolvedPath": None,
+                "version": None,
+            }
+        )
+
+    python_supported = sys.version_info >= (3, 10)
+    checks.append(
+        {
+            "id": "python",
+            "required": True,
+            "status": "pass" if python_supported else "fail",
+            "summary": (
+                "Supported Python runtime is available."
+                if python_supported
+                else "Python 3.10 or newer is required."
+            ),
+            "resolvedPath": Path(sys.executable).resolve().as_posix(),
+            "version": ".".join(str(item) for item in sys.version_info[:3]),
+        }
+    )
+
+    for name, requirement in requirements.items():
+        checks.append(
+            external_requirement_check(
+                repository,
+                name,
+                requirement,
+            )
+        )
+
+    status = (
+        "not_ready"
+        if any(
+            check["required"] and check["status"] != "pass"
+            for check in checks
+        )
+        else "ready"
+    )
+    finished = utc_now()
+    result = {
+        "schemaVersion": 1,
+        "runId": "doctor-" + started.strftime("%Y%m%dT%H%M%S%fZ"),
+        "status": status,
+        "profile": profile,
+        "startedAtUtc": iso_utc(started),
+        "finishedAtUtc": iso_utc(finished),
+        "checks": checks,
+    }
+    validate_doctor_result(result)
+    return result
+
+
+def validate_doctor_result(result: dict[str, Any]) -> None:
+    if result.get("schemaVersion") != 1:
+        raise ContractError("Unsupported doctor schemaVersion")
+    if result.get("status") not in {"ready", "not_ready"}:
+        raise ContractError("Invalid doctor status")
+    if len(result.get("checks", [])) < 2:
+        raise ContractError("Doctor result must contain core checks")
+    for check in result["checks"]:
+        if check.get("status") not in {"pass", "fail", "warn"}:
+            raise ContractError(f"Invalid doctor check status: {check}")
+        if check.get("required") and check.get("status") == "warn":
+            raise ContractError(
+                f"Required doctor check cannot be a warning: {check['id']}"
+            )
+
+
+def create_doctor_markdown(result: dict[str, Any]) -> str:
+    lines = [
+        "# 1C test environment diagnostics",
+        "",
+        f"- Run: `{result['runId']}`",
+        f"- Profile: `{result['profile']}`",
+        f"- Status: `{result['status']}`",
+        "",
+        "## Checks",
+        "",
+    ]
+    for check in result["checks"]:
+        marker = {
+            "pass": "PASS",
+            "fail": "FAIL",
+            "warn": "WARN",
+        }[check["status"]]
+        lines.append(
+            f"- **{marker}** `{check['id']}` — {check['summary']}"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_doctor_result(
+    result: dict[str, Any],
+    output_directory: Path,
+) -> tuple[Path, Path]:
+    output_directory.mkdir(parents=True, exist_ok=True)
+    json_path = output_directory / "doctor.json"
+    markdown_path = output_directory / "doctor.md"
+    json_path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    markdown_path.write_text(
+        create_doctor_markdown(result),
+        encoding="utf-8",
+    )
+    return json_path, markdown_path
+
+
 def plan_command(args: argparse.Namespace) -> int:
     repository = Path(args.repository).resolve()
     policy = read_json(Path(args.policy).resolve())
@@ -442,6 +750,21 @@ def plan_command(args: argparse.Namespace) -> int:
     print(f"Plan JSON: {json_path}")
     print(f"Plan Markdown: {markdown_path}")
     return EXIT_SUCCESS
+
+
+def doctor_command(args: argparse.Namespace) -> int:
+    repository = Path(args.repository).resolve()
+    config_path = Path(args.config).resolve() if args.config else None
+    requirements = load_doctor_requirements(config_path)
+    result = build_doctor_result(repository, args.profile, requirements)
+    json_path, markdown_path = write_doctor_result(
+        result,
+        Path(args.output).resolve(),
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(f"Doctor JSON: {json_path}")
+    print(f"Doctor Markdown: {markdown_path}")
+    return EXIT_SUCCESS if result["status"] == "ready" else EXIT_NOT_READY
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -465,6 +788,19 @@ def create_parser() -> argparse.ArgumentParser:
     )
     plan_parser.add_argument("--advisor-file", default=None)
     plan_parser.set_defaults(handler=plan_command)
+
+    doctor_parser = subparsers.add_parser(
+        "doctor",
+        help="Check whether the local test environment is ready.",
+    )
+    doctor_parser.add_argument("--repository", default=".")
+    doctor_parser.add_argument("--profile", required=True)
+    doctor_parser.add_argument("--config", default=None)
+    doctor_parser.add_argument(
+        "--output",
+        default="artifacts/onec-test",
+    )
+    doctor_parser.set_defaults(handler=doctor_command)
     return parser
 
 

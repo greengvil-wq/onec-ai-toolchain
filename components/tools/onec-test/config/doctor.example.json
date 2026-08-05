@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "requirements": {
+    "platform_1c": {
+      "required": true,
+      "kind": "executable",
+      "path": null,
+      "environment": "ONEC_PLATFORM_PATH",
+      "commands": ["1cv8", "1cv8c"]
+    },
+    "infobase": {
+      "required": true,
+      "kind": "path",
+      "path": null,
+      "environment": "ONEC_TEST_INFOBASE"
+    },
+    "yaxunit": {
+      "required": true,
+      "kind": "path",
+      "path": null,
+      "environment": "YAXUNIT_PATH"
+    },
+    "bsl_language_server": {
+      "required": false,
+      "kind": "executable",
+      "path": null,
+      "environment": "BSL_LS_PATH",
+      "commands": ["bsl-language-server"]
+    }
+  }
+}

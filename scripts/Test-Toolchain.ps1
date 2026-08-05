@@ -118,14 +118,18 @@ foreach ($Skill in $Skills) {
 }
 
 $PlanSchemaPath = Join-Path $OnecTestSchemasPath 'plan.schema.json'
+$DoctorSchemaPath = Join-Path $OnecTestSchemasPath 'doctor.schema.json'
 $ResultSchemaPath = Join-Path $OnecTestSchemasPath 'result.schema.json'
 $PlanExamplePath = Join-Path $OnecTestExamplesPath 'plan.json'
+$DoctorExamplePath = Join-Path $OnecTestExamplesPath 'doctor.json'
 $ResultExamplePath = Join-Path $OnecTestExamplesPath 'result.json'
 
 $ContractFiles = @(
     $PlanSchemaPath,
+    $DoctorSchemaPath,
     $ResultSchemaPath,
     $PlanExamplePath,
+    $DoctorExamplePath,
     $ResultExamplePath
 )
 
@@ -138,8 +142,10 @@ foreach ($ContractFile in $ContractFiles) {
 if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq $ContractFiles.Count) {
     try {
         $PlanSchema = Read-JsonFile -Path $PlanSchemaPath
+        $DoctorSchema = Read-JsonFile -Path $DoctorSchemaPath
         $ResultSchema = Read-JsonFile -Path $ResultSchemaPath
         $PlanExample = Read-JsonFile -Path $PlanExamplePath
+        $DoctorExample = Read-JsonFile -Path $DoctorExamplePath
         $ResultExample = Read-JsonFile -Path $ResultExamplePath
 
         if ($PlanSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
@@ -150,7 +156,12 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             $Failures.Add('Unexpected JSON Schema dialect in result.schema.json')
         }
 
+        if ($DoctorSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in doctor.schema.json')
+        }
+
         if ($PlanSchema.properties.schemaVersion.const -ne 1 -or
+            $DoctorSchema.properties.schemaVersion.const -ne 1 -or
             $ResultSchema.properties.schemaVersion.const -ne 1) {
             $Failures.Add('onec-test schemaVersion must be 1')
         }
@@ -159,6 +170,11 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             -Value $PlanExample `
             -Required @($PlanSchema.required) `
             -Context 'examples/plan.json'
+
+        Test-RequiredProperties `
+            -Value $DoctorExample `
+            -Required @($DoctorSchema.required) `
+            -Context 'examples/doctor.json'
 
         Test-RequiredProperties `
             -Value $ResultExample `
@@ -171,6 +187,10 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
 
         if ($ResultExample.schemaVersion -ne $ResultSchema.properties.schemaVersion.const) {
             $Failures.Add('Schema version mismatch in examples/result.json')
+        }
+
+        if ($DoctorExample.schemaVersion -ne $DoctorSchema.properties.schemaVersion.const) {
+            $Failures.Add('Schema version mismatch in examples/doctor.json')
         }
 
         $AllowedRisks = @($PlanSchema.properties.risk.enum)
@@ -224,6 +244,27 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
              @($ResultExample.uncoveredRisks).Count -gt 0)) {
             $Failures.Add('Passing result cannot contain failures or uncovered risks')
         }
+
+        $AllowedDoctorStatuses = @($DoctorSchema.properties.status.enum)
+        if ($AllowedDoctorStatuses -notcontains [string]$DoctorExample.status) {
+            $Failures.Add("Invalid status '$($DoctorExample.status)' in examples/doctor.json")
+        }
+
+        $AllowedDoctorCheckStatuses = @($DoctorSchema.'$defs'.check.properties.status.enum)
+        foreach ($Check in @($DoctorExample.checks)) {
+            Test-RequiredProperties `
+                -Value $Check `
+                -Required @($DoctorSchema.'$defs'.check.required) `
+                -Context "doctor check '$($Check.id)'"
+
+            if ($AllowedDoctorCheckStatuses -notcontains [string]$Check.status) {
+                $Failures.Add("Invalid check status '$($Check.status)' in examples/doctor.json")
+            }
+
+            if ($Check.required -and $Check.status -eq 'warn') {
+                $Failures.Add("Required doctor check '$($Check.id)' cannot be a warning")
+            }
+        }
     }
     catch {
         $Failures.Add("Invalid onec-test contract: $($_.Exception.Message)")
@@ -273,4 +314,4 @@ if ($Failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 2."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 3."

@@ -4,7 +4,7 @@
 
 ## Состояние
 
-Реализован первый исполняемый инкремент — детерминированная команда `plan`. Команды `doctor` и `verify` пока являются целевым интерфейсом следующих этапов. Существующие `local-ai-testing/analyze_impact.py` и `local-ai-testing/build_test_plan.py` сохраняются как прототипы до завершения миграции.
+Реализованы команды `plan` и `doctor`. Команда `verify` пока является целевым интерфейсом следующего этапа. Существующие `local-ai-testing/analyze_impact.py` и `local-ai-testing/build_test_plan.py` сохраняются как прототипы до завершения миграции.
 
 ## Наблюдаемая проблема
 
@@ -31,7 +31,10 @@ py -3.14 tools/onec_test.py plan `
     --output artifacts/onec-test
 
 py -3.14 tools/onec_test.py doctor `
-    --profile onec-development
+    --repository . `
+    --profile onec-development `
+    --config config/onec-test-doctor.json `
+    --output artifacts/onec-test
 
 py -3.14 tools/onec_test.py verify `
     --profile onec-development `
@@ -39,16 +42,19 @@ py -3.14 tools/onec_test.py verify `
     --head HEAD
 ```
 
-Команда `plan` уже исполняется. Команды `doctor` и `verify` приведены как целевой интерфейс следующих инкрементов.
+Команды `plan` и `doctor` уже исполняются. Команда `verify` приведена как целевой интерфейс следующего инкремента.
 
 `plan` не требует Ollama и всегда сначала применяет детерминированную политику. Необязательный `--advisor-file` может только добавить проверки из разрешённого перечня.
 
 ## Контракты
 
 - `schemas/plan.schema.json` — объяснимый план проверок;
+- `schemas/doctor.schema.json` — результат диагностики окружения;
 - `schemas/result.schema.json` — единый итог для Codex и CI;
 - `examples/plan.json` — канонический пример плана;
+- `examples/doctor.json` — канонический пример диагностики;
 - `examples/result.json` — канонический пример успешного результата;
+- `config/doctor.example.json` — пример требований к окружению;
 - `docs/decisions/ADR-0002-test-orchestrator.md` — архитектурное решение и границы MVP.
 
 Каждая обязательная проверка в плане должна содержать `requiredBy`: список правил, рисков или зависимостей, из-за которых она назначена.
@@ -101,12 +107,14 @@ py -3.14 tools/onec_test.py verify `
 - валидация `plan.json` по JSON Schema;
 - автономные тесты на подготовленных наборах изменений.
 
-### Инкремент 2: диагностика окружения
+### Инкремент 2: диагностика окружения — реализован
 
 - проверка Git, Python и каталогов результатов;
 - обнаружение платформы 1С;
 - проверка доступности тестовой базы, YAxUnit и BSL Language Server;
 - отдельный машиночитаемый результат `doctor`.
+
+Git и текущий Python являются обязательными всегда. Остальные компоненты задаются конфигурацией. Необязательный отсутствующий компонент возвращает `warn`; обязательный — `fail`, общий статус `not_ready` и код завершения `5`.
 
 ### Инкремент 3: выполнение
 
