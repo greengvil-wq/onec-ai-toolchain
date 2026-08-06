@@ -13,6 +13,10 @@ $OnecTestPath = Join-Path $Root 'components/tools/onec-test'
 $OnecTestSchemasPath = Join-Path $OnecTestPath 'schemas'
 $OnecTestExamplesPath = Join-Path $OnecTestPath 'examples'
 $OnecTestPowerShellPath = Join-Path $OnecTestPath 'powershell'
+$OnecSandboxPath = Join-Path $Root 'components/tools/onec-sandbox'
+$OnecSandboxRuntime = Join-Path $OnecSandboxPath 'runtime/onec_sandbox.py'
+$OnecSandboxTests = Join-Path $OnecSandboxPath 'tests'
+$OnecSandboxExample = Join-Path $OnecSandboxPath 'config/registry.example.json'
 
 function Read-JsonFile {
     param(
@@ -409,6 +413,26 @@ else {
         foreach ($ParseError in @($ParseErrors)) {
             $Failures.Add("PowerShell syntax error in $($PowerShellFile.Name): $($ParseError.Message)")
         }
+    }
+}
+
+foreach ($SandboxFile in @($OnecSandboxRuntime, $OnecSandboxExample)) {
+    if (-not (Test-Path -LiteralPath $SandboxFile -PathType Leaf)) {
+        $Failures.Add("Missing onec-sandbox file: $SandboxFile")
+    }
+}
+
+if (-not (Test-Path -LiteralPath $OnecSandboxTests -PathType Container)) {
+    $Failures.Add("Missing onec-sandbox tests: $OnecSandboxTests")
+}
+elseif ($PythonCommand) {
+    & $PythonCommand.Source @PythonArguments `
+        -m unittest discover `
+        -s $OnecSandboxTests `
+        -p 'test_*.py'
+
+    if ($LASTEXITCODE -ne 0) {
+        $Failures.Add("onec-sandbox unit tests failed with exit code $LASTEXITCODE")
     }
 }
 

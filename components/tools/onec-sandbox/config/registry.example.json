@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "databases": [
+    {
+      "id": "tool-dev",
+      "purpose": "tool-development",
+      "connection": "<local connection string>",
+      "allowedOperations": ["query-read", "code-read"],
+      "productionMarker": false
+    },
+    {
+      "id": "application-copy",
+      "purpose": "production-copy",
+      "connection": "<local connection string>",
+      "allowedOperations": ["query-read", "code-read", "code-write", "migration"],
+      "productionMarker": false,
+      "backupRequiredFor": ["migration"]
+    }
+  ]
+}

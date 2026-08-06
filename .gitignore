@@ -8,3 +8,4 @@ consumers/registry.local.json
 .toolchain-cache/
 __pycache__/
 *.py[cod]
+config/onec-sandbox.local.json
