@@ -18,6 +18,9 @@ $OnecSandboxRuntime = Join-Path $OnecSandboxPath 'runtime/onec_sandbox.py'
 $OnecSandboxTests = Join-Path $OnecSandboxPath 'tests'
 $OnecSandboxExample = Join-Path $OnecSandboxPath 'config/registry.example.json'
 $OnecSandboxPowerShell = Join-Path $OnecSandboxPath 'powershell'
+$OnecDevEnvironmentPath = Join-Path $Root 'components/tools/onec-dev-environment'
+$OnecDevEnvironmentScript = Join-Path $OnecDevEnvironmentPath 'powershell/Deploy-OnecDevelopmentBase.ps1'
+$OnecDevEnvironmentExample = Join-Path $OnecDevEnvironmentPath 'config/deployment.example.json'
 
 function Read-JsonFile {
     param(
@@ -439,6 +442,38 @@ elseif ($PythonCommand) {
 
 if (-not (Test-Path -LiteralPath $OnecSandboxPowerShell -PathType Container)) {
     $Failures.Add("Missing onec-sandbox PowerShell helpers: $OnecSandboxPowerShell")
+}
+
+foreach ($DevEnvironmentFile in @($OnecDevEnvironmentScript, $OnecDevEnvironmentExample)) {
+    if (-not (Test-Path -LiteralPath $DevEnvironmentFile -PathType Leaf)) {
+        $Failures.Add("Missing onec-dev-environment file: $DevEnvironmentFile")
+    }
+}
+if (Test-Path -LiteralPath $OnecDevEnvironmentExample -PathType Leaf) {
+    try {
+        $DeploymentExample = Read-JsonFile -Path $OnecDevEnvironmentExample
+        Test-RequiredProperties -Value $DeploymentExample `
+            -Required @('schemaVersion', 'databaseId', 'sourceDump', 'target', 'onecExecutable', 'administratorCredentialFile', 'testUsers', 'adapters') `
+            -Context 'onec-dev-environment example'
+        if ($DeploymentExample.PSObject.Properties.Name -contains 'password') {
+            $Failures.Add('onec-dev-environment example must not contain a password field')
+        }
+    }
+    catch {
+        $Failures.Add("Invalid onec-dev-environment example: $($_.Exception.Message)")
+    }
+}
+if (Test-Path -LiteralPath $OnecDevEnvironmentScript -PathType Leaf) {
+    $Tokens = $null
+    $ParseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile(
+        $OnecDevEnvironmentScript,
+        [ref]$Tokens,
+        [ref]$ParseErrors
+    ) | Out-Null
+    foreach ($ParseError in @($ParseErrors)) {
+        $Failures.Add("PowerShell syntax error in onec-dev-environment: $($ParseError.Message)")
+    }
 }
 else {
     foreach ($PowerShellFile in @(Get-ChildItem -LiteralPath $OnecSandboxPowerShell -Filter '*.ps1' -File)) {
