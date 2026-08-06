@@ -392,6 +392,65 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertEqual(len(result["checks"]), 2)
         self.assertEqual(result["summary"], "Verification checks passed: 2/2.")
 
+    def test_verify_suite_reuses_explicitly_equivalent_result(self) -> None:
+        config_path = self.repository / "verify.json"
+        target_adapter = self.adapter("pass")
+        dependent_adapter = self.adapter("pass")
+        dependent_adapter["reuseResultOf"] = "target_yaxunit"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "adapters": {
+                        "target_yaxunit": target_adapter,
+                        "dependent_tests": dependent_adapter,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = ONEC_TEST.build_verify_suite(
+            self.repository,
+            "onec-development",
+            ["target_yaxunit", "dependent_tests"],
+            config_path,
+            self.repository / "artifacts",
+        )
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(len(result["checks"]), 2)
+        self.assertEqual(result["checks"][1]["durationMs"], 0)
+        self.assertIn(
+            "Reused equivalent result from target_yaxunit",
+            result["checks"][1]["summary"],
+        )
+
+    def test_verify_suite_rejects_forward_reuse_reference(self) -> None:
+        adapter = self.adapter("pass")
+        adapter["reuseResultOf"] = "target_yaxunit"
+        config_path = self.repository / "verify.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "adapters": {"dependent_tests": adapter},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(
+            ONEC_TEST.InputError, "must reference an earlier check"
+        ):
+            ONEC_TEST.build_verify_suite(
+                self.repository,
+                "onec-development",
+                ["dependent_tests"],
+                config_path,
+                self.repository / "artifacts",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

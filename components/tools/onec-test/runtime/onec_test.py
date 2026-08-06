@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -801,6 +802,13 @@ def validate_verify_adapter(
     kind = adapter.get("kind")
     if kind not in {"yaxunit", "bsl", "command", "xml", "git"}:
         raise InputError(f"unsupported verify adapter kind: {check_id}")
+    reuse_result_of = adapter.get("reuseResultOf")
+    if reuse_result_of is not None and (
+        not isinstance(reuse_result_of, str)
+        or not reuse_result_of
+        or reuse_result_of == check_id
+    ):
+        raise InputError(f"verify adapter reuseResultOf is invalid: {check_id}")
     if kind not in {"xml", "git"}:
         command = adapter.get("command")
         if not isinstance(command, list) or not all(
@@ -1333,6 +1341,7 @@ def build_verify_suite(
     started = utc_now()
     checks = []
     failures = []
+    completed: dict[str, tuple[dict[str, Any], dict[str, Any] | None]] = {}
     for check_id in check_ids:
         adapter = (
             adapters[check_id]
@@ -1340,6 +1349,29 @@ def build_verify_suite(
             else load_verify_adapter(config_path, check_id)
         )
         adapter = validate_verify_adapter(adapter, check_id)
+        reuse_result_of = adapter.get("reuseResultOf")
+        if reuse_result_of is not None:
+            if reuse_result_of not in completed:
+                raise InputError(
+                    f"verify adapter reuseResultOf must reference an earlier "
+                    f"check: {check_id} -> {reuse_result_of}"
+                )
+            source_check, source_failure = completed[reuse_result_of]
+            check = copy.deepcopy(source_check)
+            check["id"] = check_id
+            check["durationMs"] = 0
+            check["summary"] = (
+                f"Reused equivalent result from {reuse_result_of}: "
+                f"{source_check.get('summary') or source_check['status']}"
+            )
+            failure = copy.deepcopy(source_failure)
+            if failure is not None:
+                failure["checkId"] = check_id
+            checks.append(check)
+            if failure:
+                failures.append(failure)
+            completed[check_id] = (check, failure)
+            continue
         runners = {
             "yaxunit": run_yaxunit_adapter,
             "bsl": run_bsl_adapter,
@@ -1354,6 +1386,7 @@ def build_verify_suite(
         checks.append(check)
         if failure:
             failures.append(failure)
+        completed[check_id] = (check, failure)
 
     priority = [
         "product_failure",
