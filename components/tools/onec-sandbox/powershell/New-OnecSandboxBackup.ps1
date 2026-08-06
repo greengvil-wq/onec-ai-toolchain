@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$DatabaseId,
     [Parameter(Mandatory = $true)][string]$ConnectionString,
+    [ValidateSet('Server', 'File')][string]$ConnectionType = 'Server',
     [Parameter(Mandatory = $true)][string]$OnecExecutable,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$UserName = '',
@@ -20,7 +21,8 @@ $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $backupPath = Join-Path $OutputDirectory "$DatabaseId-$stamp.dt"
 $logPath = Join-Path $OutputDirectory "$DatabaseId-$stamp.log"
 $manifestPath = Join-Path $OutputDirectory "$DatabaseId-$stamp.backup.json"
-$arguments = @('DESIGNER', '/S', $ConnectionString)
+$connectionSwitch = if ($ConnectionType -eq 'File') { '/F' } else { '/S' }
+$arguments = @('DESIGNER', $connectionSwitch, $ConnectionString)
 if ($UserName) { $arguments += @('/N', $UserName) }
 if ($Password) { $arguments += @('/P', $Password) }
 $arguments += @('/DumpIB', $backupPath, '/Out', $logPath, '-NoTruncate')

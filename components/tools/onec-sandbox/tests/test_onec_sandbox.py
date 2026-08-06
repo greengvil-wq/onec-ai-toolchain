@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "runtime"))
 from onec_sandbox import (  # noqa: E402
+    BackendError,
     PolicyError,
     authorize,
     execute_request,
@@ -23,12 +24,13 @@ from onec_sandbox import (  # noqa: E402
 
 class MockMcpHandler(BaseHTTPRequestHandler):
     token = "test-token"
+    require_authentication = True
 
     def log_message(self, *_args):
         return
 
     def do_POST(self):
-        if self.headers.get("Authorization") != f"Bearer {self.token}":
+        if self.require_authentication and self.headers.get("Authorization") != f"Bearer {self.token}":
             self.send_response(401)
             self.end_headers()
             return
@@ -204,12 +206,39 @@ class SandboxPolicyTests(unittest.TestCase):
     def test_application_level_error_is_not_success(self):
         with self.assertRaises(PolicyError):
             inspect_payload("code-write", "Результат = 1;")
-        from onec_sandbox import BackendError
-
         with self.assertRaises(BackendError):
             validate_tool_result(
                 {"content": [{"type": "text", "text": '{"success":false,"error":"failure"}'}]}
             )
+
+    def test_unprotected_backend_is_rejected_when_authentication_is_required(self):
+        class UnprotectedHandler(MockMcpHandler):
+            require_authentication = False
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), UnprotectedHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        old_token = os.environ.get("ONEC_SANDBOX_TEST_TOKEN")
+        os.environ["ONEC_SANDBOX_TEST_TOKEN"] = MockMcpHandler.token
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                registry = self.registry(f"http://127.0.0.1:{server.server_port}/mcp")
+                registry["databases"][0]["mcp"]["requireBackendAuthentication"] = True
+                with self.assertRaises(BackendError):
+                    execute_request(
+                        registry,
+                        "tool-dev",
+                        "code-read",
+                        "Результат = 1;",
+                        Path(folder) / "audit.jsonl",
+                    )
+        finally:
+            server.shutdown()
+            server.server_close()
+            if old_token is None:
+                os.environ.pop("ONEC_SANDBOX_TEST_TOKEN", None)
+            else:
+                os.environ["ONEC_SANDBOX_TEST_TOKEN"] = old_token
 
     def test_execute_uses_mcp_and_writes_hash_only_audit(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), MockMcpHandler)

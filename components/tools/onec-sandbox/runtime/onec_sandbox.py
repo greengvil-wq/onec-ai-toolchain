@@ -118,6 +118,7 @@ def validate_registry(data: dict[str, Any]) -> None:
             endpoint = backend.get("endpoint")
             token_environment = backend.get("tokenEnvironment")
             timeout_seconds = backend.get("timeoutSeconds", 60)
+            require_authentication = backend.get("requireBackendAuthentication", False)
             if not isinstance(endpoint, str) or not endpoint.strip():
                 raise PolicyError(f"mcp.endpoint is required for {database_id}")
             parsed = urlparse(endpoint)
@@ -131,6 +132,8 @@ def validate_registry(data: dict[str, Any]) -> None:
                 raise PolicyError(f"mcp.tokenEnvironment is required for {database_id}")
             if not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= 300:
                 raise PolicyError(f"mcp.timeoutSeconds must be from 1 to 300 for {database_id}")
+            if not isinstance(require_authentication, bool):
+                raise PolicyError(f"mcp.requireBackendAuthentication must be boolean for {database_id}")
 
 
 def find_database(data: dict[str, Any], database_id: str) -> dict[str, Any]:
@@ -298,6 +301,38 @@ class McpClient:
             raise BackendError("MCP initialization did not create a session")
         self.post({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
 
+    def require_backend_authentication(self) -> None:
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 0,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "onec-sandbox-auth-probe", "version": "1.0"},
+                },
+            }
+        ).encode("utf-8")
+        request = Request(
+            self.endpoint,
+            data=body,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "Accept": "application/json, text/event-stream",
+            },
+            method="POST",
+        )
+        try:
+            with self.opener.open(request, timeout=self.timeout) as response:
+                if 200 <= response.status < 300:
+                    raise BackendError("MCP backend accepts requests without authentication")
+        except HTTPError as error:
+            if error.code not in {401, 403}:
+                raise BackendError(f"MCP authentication probe returned HTTP {error.code}") from error
+        except (URLError, TimeoutError, OSError) as error:
+            raise BackendError(f"MCP authentication probe failed: {error}") from error
+
     def call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         response = self.post(
             {
@@ -369,6 +404,8 @@ def execute_request(
         if not token:
             raise PolicyError(f"required token environment is not set: {backend['tokenEnvironment']}")
         client = McpClient(backend["endpoint"], token, backend.get("timeoutSeconds", 60))
+        if backend.get("requireBackendAuthentication", False):
+            client.require_backend_authentication()
         client.initialize()
         if operation == "query-read":
             result = client.call("execute_query", {"query": payload, "limit": database.get("maxRows", 100)})

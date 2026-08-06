@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$DatabaseId,
     [Parameter(Mandatory = $true)][string]$ConnectionString,
+    [ValidateSet('Server', 'File')][string]$ConnectionType = 'Server',
     [Parameter(Mandatory = $true)][string]$OnecExecutable,
     [Parameter(Mandatory = $true)][string]$ManifestPath,
     [Parameter(Mandatory = $true)][string]$Confirmation,
@@ -27,7 +28,8 @@ if ($backup.Length -ne [long]$manifest.sizeBytes -or $hash -ne [string]$manifest
     throw 'Backup integrity validation failed'
 }
 $logPath = [System.IO.Path]::ChangeExtension($ManifestPath, '.restore.log')
-$arguments = @('DESIGNER', '/S', $ConnectionString)
+$connectionSwitch = if ($ConnectionType -eq 'File') { '/F' } else { '/S' }
+$arguments = @('DESIGNER', $connectionSwitch, $ConnectionString)
 if ($UserName) { $arguments += @('/N', $UserName) }
 if ($Password) { $arguments += @('/P', $Password) }
 $arguments += @('/RestoreIB', $backupPath, '/Out', $logPath, '-NoTruncate')

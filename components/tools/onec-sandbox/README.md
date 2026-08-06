@@ -53,6 +53,8 @@ py -3 tools/onec_sandbox.py inspect `
 
 Токен передаётся только через переменную окружения, имя которой задаётся в локальном реестре. Журнал содержит хэш запроса и ответа, выбранную базу, статус и длительность, но не исходный код и не данные результата.
 
+При `requireBackendAuthentication: true` gate сначала отправляет пробный запрос без токена и требует отказ `401` или `403`. Если backend принимает такой запрос, основная операция блокируется даже при наличии токена у клиента.
+
 ```powershell
 $env:ONEC_SANDBOX_TOOL_DEV_TOKEN = '<локальный токен>'
 
@@ -70,6 +72,7 @@ py -3 tools/onec_sandbox.py execute `
 .\tools\onec_sandbox_support\New-OnecSandboxBackup.ps1 `
     -DatabaseId application-copy `
     -ConnectionString '<локальная строка подключения>' `
+    -ConnectionType File `
     -OnecExecutable '<путь к 1cv8.exe>' `
     -OutputDirectory '<локальный каталог резервных копий>'
 

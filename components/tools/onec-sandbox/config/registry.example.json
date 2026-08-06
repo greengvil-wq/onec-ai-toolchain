@@ -12,6 +12,7 @@
       "mcp": {
         "endpoint": "http://127.0.0.1:6004/mcp",
         "tokenEnvironment": "ONEC_SANDBOX_TOOL_DEV_TOKEN",
+        "requireBackendAuthentication": true,
         "timeoutSeconds": 60
       }
     },
@@ -26,6 +27,7 @@
       "mcp": {
         "endpoint": "https://isolated-copy.example.invalid/mcp",
         "tokenEnvironment": "ONEC_SANDBOX_APPLICATION_COPY_TOKEN",
+        "requireBackendAuthentication": true,
         "timeoutSeconds": 60
       }
     }
