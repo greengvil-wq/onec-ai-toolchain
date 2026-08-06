@@ -121,17 +121,21 @@ foreach ($Skill in $Skills) {
 $PlanSchemaPath = Join-Path $OnecTestSchemasPath 'plan.schema.json'
 $DoctorSchemaPath = Join-Path $OnecTestSchemasPath 'doctor.schema.json'
 $ResultSchemaPath = Join-Path $OnecTestSchemasPath 'result.schema.json'
+$RunSchemaPath = Join-Path $OnecTestSchemasPath 'run.schema.json'
 $PlanExamplePath = Join-Path $OnecTestExamplesPath 'plan.json'
 $DoctorExamplePath = Join-Path $OnecTestExamplesPath 'doctor.json'
 $ResultExamplePath = Join-Path $OnecTestExamplesPath 'result.json'
+$RunExamplePath = Join-Path $OnecTestExamplesPath 'run.json'
 
 $ContractFiles = @(
     $PlanSchemaPath,
     $DoctorSchemaPath,
     $ResultSchemaPath,
+    $RunSchemaPath,
     $PlanExamplePath,
     $DoctorExamplePath,
-    $ResultExamplePath
+    $ResultExamplePath,
+    $RunExamplePath
 )
 
 foreach ($ContractFile in $ContractFiles) {
@@ -145,9 +149,11 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
         $PlanSchema = Read-JsonFile -Path $PlanSchemaPath
         $DoctorSchema = Read-JsonFile -Path $DoctorSchemaPath
         $ResultSchema = Read-JsonFile -Path $ResultSchemaPath
+        $RunSchema = Read-JsonFile -Path $RunSchemaPath
         $PlanExample = Read-JsonFile -Path $PlanExamplePath
         $DoctorExample = Read-JsonFile -Path $DoctorExamplePath
         $ResultExample = Read-JsonFile -Path $ResultExamplePath
+        $RunExample = Read-JsonFile -Path $RunExamplePath
 
         if ($PlanSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
             $Failures.Add('Unexpected JSON Schema dialect in plan.schema.json')
@@ -161,9 +167,14 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             $Failures.Add('Unexpected JSON Schema dialect in doctor.schema.json')
         }
 
+        if ($RunSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in run.schema.json')
+        }
+
         if ($PlanSchema.properties.schemaVersion.const -ne 1 -or
             $DoctorSchema.properties.schemaVersion.const -ne 1 -or
-            $ResultSchema.properties.schemaVersion.const -ne 1) {
+            $ResultSchema.properties.schemaVersion.const -ne 1 -or
+            $RunSchema.properties.schemaVersion.const -ne 1) {
             $Failures.Add('onec-test schemaVersion must be 1')
         }
 
@@ -182,6 +193,11 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             -Required @($ResultSchema.required) `
             -Context 'examples/result.json'
 
+        Test-RequiredProperties `
+            -Value $RunExample `
+            -Required @($RunSchema.required) `
+            -Context 'examples/run.json'
+
         if ($PlanExample.schemaVersion -ne $PlanSchema.properties.schemaVersion.const) {
             $Failures.Add('Schema version mismatch in examples/plan.json')
         }
@@ -192,6 +208,10 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
 
         if ($DoctorExample.schemaVersion -ne $DoctorSchema.properties.schemaVersion.const) {
             $Failures.Add('Schema version mismatch in examples/doctor.json')
+        }
+
+        if ($RunExample.schemaVersion -ne $RunSchema.properties.schemaVersion.const) {
+            $Failures.Add('Schema version mismatch in examples/run.json')
         }
 
         $AllowedRisks = @($PlanSchema.properties.risk.enum)
@@ -244,6 +264,11 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             (@($ResultExample.failures).Count -gt 0 -or
              @($ResultExample.uncoveredRisks).Count -gt 0)) {
             $Failures.Add('Passing result cannot contain failures or uncovered risks')
+        }
+
+        $AllowedRunStatuses = @($RunSchema.properties.status.enum)
+        if ($AllowedRunStatuses -notcontains [string]$RunExample.status) {
+            $Failures.Add("Invalid status '$($RunExample.status)' in examples/run.json")
         }
 
         $AllowedDoctorStatuses = @($DoctorSchema.properties.status.enum)
@@ -340,4 +365,4 @@ if ($Failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 3."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 4."

@@ -793,20 +793,15 @@ def write_doctor_result(
     return json_path, markdown_path
 
 
-def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
-    config = read_json(config_path)
-    if config.get("schemaVersion") != 1:
-        raise InputError("verify config schemaVersion must be 1")
-    adapters = config.get("adapters")
-    if not isinstance(adapters, dict):
-        raise InputError("verify config adapters must be an object")
-    adapter = adapters.get(check_id)
+def validate_verify_adapter(
+    adapter: object, check_id: str
+) -> dict[str, Any]:
     if not isinstance(adapter, dict):
         raise InputError(f"verify adapter is not configured: {check_id}")
     kind = adapter.get("kind")
-    if kind not in {"yaxunit", "bsl", "command", "xml"}:
+    if kind not in {"yaxunit", "bsl", "command", "xml", "git"}:
         raise InputError(f"unsupported verify adapter kind: {check_id}")
-    if kind != "xml":
+    if kind not in {"xml", "git"}:
         command = adapter.get("command")
         if not isinstance(command, list) or not all(
             isinstance(item, str) and item for item in command
@@ -836,6 +831,64 @@ def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
             f"verify adapter failureType is invalid: {check_id}"
         )
     return adapter
+
+
+def load_verify_adapter(config_path: Path, check_id: str) -> dict[str, Any]:
+    config = read_json(config_path)
+    if config.get("schemaVersion") != 1:
+        raise InputError("verify config schemaVersion must be 1")
+    adapters = config.get("adapters")
+    if not isinstance(adapters, dict):
+        raise InputError("verify config adapters must be an object")
+    return validate_verify_adapter(adapters.get(check_id), check_id)
+
+
+def run_git_diff_adapter(
+    repository: Path,
+    check_id: str,
+    adapter: dict[str, Any],
+    output_directory: Path,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    started = utc_now()
+    check_directory = output_directory / check_id
+    check_directory.mkdir(parents=True, exist_ok=True)
+    base = str(adapter.get("base", "HEAD"))
+    head = adapter.get("head")
+    revisions = revision_arguments(base, str(head) if head else None)
+    process = subprocess.run(
+        ["git", "-C", str(repository), "diff", *revisions, "--check", "--"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    log_path = check_directory / "git-diff-check.log"
+    log_path.write_text(process.stdout + process.stderr, encoding="utf-8")
+    duration_ms = int((utc_now() - started).total_seconds() * 1000)
+    evidence = [log_path.as_posix()]
+    if process.returncode == 0:
+        status = "pass"
+        summary = "Git diff check passed."
+        failure = None
+    else:
+        status = "fail"
+        summary = "Git diff check found whitespace errors."
+        failure = {
+            "type": "product_failure",
+            "checkId": check_id,
+            "summary": summary,
+            "probableLocation": None,
+            "retryable": False,
+            "evidence": evidence,
+        }
+    return {
+        "id": check_id,
+        "status": status,
+        "durationMs": duration_ms,
+        "summary": summary,
+        "evidence": evidence,
+    }, failure
 
 
 def run_xml_adapter(
@@ -1243,6 +1296,7 @@ def build_verify_result(
         "bsl": run_bsl_adapter,
         "command": run_command_adapter,
         "xml": run_xml_adapter,
+        "git": run_git_diff_adapter,
     }
     runner = runners[adapter["kind"]]
     check, failure = runner(
@@ -1272,6 +1326,7 @@ def build_verify_suite(
     check_ids: Sequence[str],
     config_path: Path,
     output_directory: Path,
+    adapters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not check_ids:
         raise InputError("At least one verify check is required")
@@ -1279,12 +1334,18 @@ def build_verify_suite(
     checks = []
     failures = []
     for check_id in check_ids:
-        adapter = load_verify_adapter(config_path, check_id)
+        adapter = (
+            adapters[check_id]
+            if adapters is not None and check_id in adapters
+            else load_verify_adapter(config_path, check_id)
+        )
+        adapter = validate_verify_adapter(adapter, check_id)
         runners = {
             "yaxunit": run_yaxunit_adapter,
             "bsl": run_bsl_adapter,
             "command": run_command_adapter,
             "xml": run_xml_adapter,
+            "git": run_git_diff_adapter,
         }
         runner = runners[adapter["kind"]]
         check, failure = runner(
@@ -1410,34 +1471,145 @@ def verify_command(args: argparse.Namespace) -> int:
         Path(args.config).resolve(),
         output_directory,
     )
-    uncovered = [
-        check_id
-        for check_id in required_checks
-        if check_id not in requested_checks
-    ]
-    if uncovered:
-        result["uncoveredRisks"] = uncovered
-        if result["status"] == "pass":
-            result["status"] = "insufficient_coverage"
-        result["summary"] += (
-            " Required checks not run: " + ", ".join(uncovered) + "."
-        )
-        result["failures"].append(
-            {
-                "type": "insufficient_coverage",
-                "checkId": None,
-                "summary": "Required checks were not run: "
-                + ", ".join(uncovered),
-                "probableLocation": None,
-                "retryable": True,
-                "evidence": [],
-            }
-        )
-        result["recommendedAction"] = "Configure and run all required checks."
+    add_uncovered_checks(result, required_checks, requested_checks)
     json_path, markdown_path = write_verify_result(result, output_directory)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print(f"Result JSON: {json_path}")
     print(f"Report Markdown: {markdown_path}")
+    return EXIT_SUCCESS if result["status"] == "pass" else 1
+
+
+def add_uncovered_checks(
+    result: dict[str, Any], required_checks: Sequence[str], executed: Sequence[str]
+) -> None:
+    uncovered = [item for item in required_checks if item not in executed]
+    if not uncovered:
+        return
+    result["uncoveredRisks"] = uncovered
+    if result["status"] == "pass":
+        result["status"] = "insufficient_coverage"
+    result["summary"] += " Required checks not run: " + ", ".join(uncovered) + "."
+    result["failures"].append(
+        {
+            "type": "insufficient_coverage",
+            "checkId": None,
+            "summary": "Required checks were not run: " + ", ".join(uncovered),
+            "probableLocation": None,
+            "retryable": True,
+            "evidence": [],
+        }
+    )
+    result["recommendedAction"] = "Configure and run all required checks."
+
+
+def write_run_summary(summary: dict[str, Any], output: Path) -> tuple[Path, Path]:
+    output.mkdir(parents=True, exist_ok=True)
+    json_path = output / "run.json"
+    markdown_path = output / "run.md"
+    json_path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    markdown_path.write_text(
+        "# onec-test run\n\n"
+        f"- Status: `{summary['status']}`\n"
+        f"- Summary: {summary['summary']}\n",
+        encoding="utf-8",
+    )
+    return json_path, markdown_path
+
+
+def run_command(args: argparse.Namespace) -> int:
+    started = utc_now()
+    repository = Path(args.repository).resolve()
+    output = Path(args.output).resolve()
+    policy = read_json(Path(args.policy).resolve())
+    advisor = load_advisor(
+        Path(args.advisor_file).resolve() if args.advisor_file else None
+    )
+    change = collect_change(repository, args.base, args.head)
+    plan = build_plan(args.profile, change, policy, advisor)
+    plan_json, _ = write_plan(plan, output / "plan")
+
+    doctor_config = Path(args.doctor_config).resolve() if args.doctor_config else None
+    requirements = load_doctor_requirements(doctor_config)
+    doctor = build_doctor_result(repository, args.profile, requirements)
+    doctor_json, _ = write_doctor_result(doctor, output / "doctor")
+    if doctor["status"] != "ready":
+        summary = {
+            "schemaVersion": 1,
+            "status": "infra_failure",
+            "profile": args.profile,
+            "startedAtUtc": iso_utc(started),
+            "finishedAtUtc": iso_utc(utc_now()),
+            "summary": "Environment is not ready; verification was not started.",
+            "plan": plan_json.as_posix(),
+            "doctor": doctor_json.as_posix(),
+            "result": None,
+        }
+        json_path, markdown_path = write_run_summary(summary, output)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        print(f"Run JSON: {json_path}")
+        print(f"Run Markdown: {markdown_path}")
+        return EXIT_NOT_READY
+
+    verify_config = Path(args.verify_config).resolve()
+    configured = read_json(verify_config).get("adapters", {})
+    if not isinstance(configured, dict):
+        raise InputError("verify config adapters must be an object")
+    required_checks = [
+        item["id"] for item in plan.get("checks", []) if item.get("required") is True
+    ]
+    executable = [item for item in required_checks if item in configured]
+    if "git_diff_check" in configured and isinstance(
+        configured["git_diff_check"], dict
+    ) and configured["git_diff_check"].get("kind") == "git":
+        configured["git_diff_check"] = {
+            **configured["git_diff_check"],
+            "base": args.base,
+            "head": args.head,
+        }
+    if executable:
+        result = build_verify_suite(
+            repository,
+            args.profile,
+            executable,
+            verify_config,
+            output / "verify",
+            configured,
+        )
+    else:
+        now = utc_now()
+        result = {
+            "schemaVersion": 1,
+            "runId": "verify-" + now.strftime("%Y%m%dT%H%M%S%fZ"),
+            "status": "pass",
+            "profile": args.profile,
+            "startedAtUtc": iso_utc(now),
+            "finishedAtUtc": iso_utc(now),
+            "summary": "Verification checks passed: 0/0.",
+            "checks": [],
+            "failures": [],
+            "uncoveredRisks": [],
+            "recommendedAction": None,
+            "evidence": [],
+        }
+    add_uncovered_checks(result, required_checks, executable)
+    result_json, _ = write_verify_result(result, output / "verify")
+    summary = {
+        "schemaVersion": 1,
+        "status": result["status"],
+        "profile": args.profile,
+        "startedAtUtc": iso_utc(started),
+        "finishedAtUtc": iso_utc(utc_now()),
+        "summary": result["summary"],
+        "plan": plan_json.as_posix(),
+        "doctor": doctor_json.as_posix(),
+        "result": result_json.as_posix(),
+    }
+    json_path, markdown_path = write_run_summary(summary, output)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    print(f"Run JSON: {json_path}")
+    print(f"Run Markdown: {markdown_path}")
     return EXIT_SUCCESS if result["status"] == "pass" else 1
 
 
@@ -1495,6 +1667,19 @@ def create_parser() -> argparse.ArgumentParser:
     )
     verify_parser.add_argument("--output", default="artifacts/onec-test")
     verify_parser.set_defaults(handler=verify_command)
+    run_parser = subparsers.add_parser(
+        "run", help="Plan, diagnose and execute all required checks."
+    )
+    run_parser.add_argument("--repository", default=".")
+    run_parser.add_argument("--profile", required=True)
+    run_parser.add_argument("--policy", required=True)
+    run_parser.add_argument("--doctor-config", default=None)
+    run_parser.add_argument("--verify-config", required=True)
+    run_parser.add_argument("--base", required=True)
+    run_parser.add_argument("--head", default=None)
+    run_parser.add_argument("--advisor-file", default=None)
+    run_parser.add_argument("--output", default="artifacts/onec-test/run")
+    run_parser.set_defaults(handler=run_command)
     return parser
 
 

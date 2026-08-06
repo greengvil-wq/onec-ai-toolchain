@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "profile": "onec-development",
+  "startedAtUtc": "2026-08-06T08:00:00Z",
+  "finishedAtUtc": "2026-08-06T08:01:30Z",
+  "summary": "Verification checks passed: 4/4.",
+  "plan": "artifacts/onec-test/run/plan/plan.json",
+  "doctor": "artifacts/onec-test/run/doctor/doctor.json",
+  "result": "artifacts/onec-test/run/verify/result.json"
+}

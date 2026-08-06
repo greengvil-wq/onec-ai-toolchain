@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greengvil-wq.github.io/onec-ai-toolchain/schemas/onec-test-run.schema.json",
+  "title": "onec-test run summary",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "profile",
+    "startedAtUtc",
+    "finishedAtUtc",
+    "summary",
+    "plan",
+    "doctor",
+    "result"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "status": {
+      "enum": [
+        "pass",
+        "product_failure",
+        "test_failure",
+        "infra_failure",
+        "insufficient_coverage"
+      ]
+    },
+    "profile": { "type": "string", "minLength": 1 },
+    "startedAtUtc": { "type": "string", "format": "date-time" },
+    "finishedAtUtc": { "type": "string", "format": "date-time" },
+    "summary": { "type": "string", "minLength": 1 },
+    "plan": { "type": "string", "minLength": 1 },
+    "doctor": { "type": "string", "minLength": 1 },
+    "result": { "type": ["string", "null"] }
+  },
+  "additionalProperties": false
+}

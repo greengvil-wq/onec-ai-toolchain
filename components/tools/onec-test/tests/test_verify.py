@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import argparse
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -209,6 +212,34 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertEqual(result["status"], "product_failure")
         self.assertEqual(result["checks"][0]["status"], "fail")
 
+    def test_git_adapter_checks_configured_revision(self) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.repository), "config", "user.email", "test@example.com"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(self.repository), "config", "user.name", "Test"],
+            check=True,
+        )
+        tracked = self.repository / "tracked.txt"
+        tracked.write_text("clean\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repository), "add", "tracked.txt"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.repository), "commit", "-m", "baseline"],
+            check=True,
+            capture_output=True,
+        )
+        tracked.write_text("trailing whitespace   \n", encoding="utf-8")
+        result = ONEC_TEST.build_verify_result(
+            self.repository,
+            "onec-development",
+            "git_diff_check",
+            {"kind": "git", "base": "HEAD", "head": None},
+            self.repository / "artifacts",
+        )
+
+        self.assertEqual(result["status"], "product_failure")
+
     def test_xml_adapter_validates_well_formed_files(self) -> None:
         xml_path = self.repository / "Configuration.xml"
         xml_path.write_text("<Configuration><Name>Test</Name></Configuration>", encoding="utf-8")
@@ -236,6 +267,97 @@ target.write_text(json.dumps({'fileinfos': [{
 
         self.assertEqual(result["status"], "product_failure")
         self.assertEqual(result["failures"][0]["type"], "product_failure")
+
+    def run_pipeline(
+        self,
+        adapters: dict[str, object],
+        doctor_requirements: dict[str, object] | None = None,
+    ) -> tuple[int, dict[str, object]]:
+        subprocess.run(
+            ["git", "-C", str(self.repository), "config", "user.email", "test@example.com"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(self.repository), "config", "user.name", "Test"],
+            check=True,
+        )
+        tracked = self.repository / "tracked.txt"
+        tracked.write_text("before\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.repository), "add", "tracked.txt"], check=True)
+        subprocess.run(
+            ["git", "-C", str(self.repository), "commit", "-m", "baseline"],
+            check=True,
+            capture_output=True,
+        )
+        tracked.write_text("after\n", encoding="utf-8")
+        policy = self.repository / "policy.json"
+        policy.write_text(
+            json.dumps({"version": 1, "always": ["git_diff_check"], "path_rules": [], "content_rules": [], "risk_rules": {"low": [], "medium": [], "high": []}}),
+            encoding="utf-8",
+        )
+        verify = self.repository / "verify.json"
+        verify.write_text(
+            json.dumps({"schemaVersion": 1, "adapters": adapters}),
+            encoding="utf-8",
+        )
+        doctor = None
+        if doctor_requirements is not None:
+            doctor = self.repository / "doctor.json"
+            doctor.write_text(
+                json.dumps(
+                    {"schemaVersion": 1, "requirements": doctor_requirements}
+                ),
+                encoding="utf-8",
+            )
+        output = self.repository / "run-output"
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = ONEC_TEST.run_command(
+                argparse.Namespace(
+                    repository=str(self.repository),
+                    profile="onec-development",
+                    policy=str(policy),
+                    doctor_config=str(doctor) if doctor else None,
+                    verify_config=str(verify),
+                    base="HEAD",
+                    head=None,
+                    advisor_file=None,
+                    output=str(output),
+                )
+            )
+        return code, json.loads((output / "run.json").read_text(encoding="utf-8"))
+
+    def test_run_command_executes_planned_checks(self) -> None:
+        code, result = self.run_pipeline(
+            {"git_diff_check": self.command_adapter(0)}
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "pass")
+        self.assertTrue(Path(result["plan"]).is_file())
+        self.assertTrue(Path(result["doctor"]).is_file())
+        self.assertTrue(Path(result["result"]).is_file())
+
+    def test_run_command_reports_missing_adapter(self) -> None:
+        code, result = self.run_pipeline({})
+
+        self.assertEqual(code, 1)
+        self.assertEqual(result["status"], "insufficient_coverage")
+
+    def test_run_command_stops_when_environment_is_not_ready(self) -> None:
+        code, result = self.run_pipeline(
+            {"git_diff_check": self.command_adapter(0)},
+            {
+                "infobase": {
+                    "required": True,
+                    "kind": "path",
+                    "path": str(self.repository / "missing-infobase"),
+                }
+            },
+        )
+
+        self.assertEqual(code, ONEC_TEST.EXIT_NOT_READY)
+        self.assertEqual(result["status"], "infra_failure")
+        self.assertIsNone(result["result"])
 
     def test_verify_suite_combines_configured_checks(self) -> None:
         baseline_dir = self.repository / "baseline-output"

@@ -47,15 +47,7 @@
       "timeoutSeconds": 600
     },
     "git_diff_check": {
-      "kind": "command",
-      "command": [
-        "git",
-        "diff",
-        "--check"
-      ],
-      "failureType": "product_failure",
-      "successSummary": "Git diff check passed.",
-      "timeoutSeconds": 60
+      "kind": "git"
     },
     "partial_load": {
       "kind": "command",
