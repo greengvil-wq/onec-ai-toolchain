@@ -124,12 +124,16 @@ $ResultSchemaPath = Join-Path $OnecTestSchemasPath 'result.schema.json'
 $RunSchemaPath = Join-Path $OnecTestSchemasPath 'run.schema.json'
 $MetricsSchemaPath = Join-Path $OnecTestSchemasPath 'metrics.schema.json'
 $MetricsPolicySchemaPath = Join-Path $OnecTestSchemasPath 'metrics-policy.schema.json'
+$ReportSchemaPath = Join-Path $OnecTestSchemasPath 'report.schema.json'
+$AnalysisSchemaPath = Join-Path $OnecTestSchemasPath 'analysis.schema.json'
 $PlanExamplePath = Join-Path $OnecTestExamplesPath 'plan.json'
 $DoctorExamplePath = Join-Path $OnecTestExamplesPath 'doctor.json'
 $ResultExamplePath = Join-Path $OnecTestExamplesPath 'result.json'
 $RunExamplePath = Join-Path $OnecTestExamplesPath 'run.json'
 $MetricsExamplePath = Join-Path $OnecTestExamplesPath 'metrics.json'
 $MetricsPolicyExamplePath = Join-Path $OnecTestPath 'config\metrics-policy.example.json'
+$ReportExamplePath = Join-Path $OnecTestExamplesPath 'report.json'
+$AnalysisExamplePath = Join-Path $OnecTestExamplesPath 'analysis.json'
 
 $ContractFiles = @(
     $PlanSchemaPath,
@@ -138,12 +142,16 @@ $ContractFiles = @(
     $RunSchemaPath,
     $MetricsSchemaPath,
     $MetricsPolicySchemaPath,
+    $ReportSchemaPath,
+    $AnalysisSchemaPath,
     $PlanExamplePath,
     $DoctorExamplePath,
     $ResultExamplePath,
     $RunExamplePath,
     $MetricsExamplePath,
-    $MetricsPolicyExamplePath
+    $MetricsPolicyExamplePath,
+    $ReportExamplePath,
+    $AnalysisExamplePath
 )
 
 foreach ($ContractFile in $ContractFiles) {
@@ -160,12 +168,16 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
         $RunSchema = Read-JsonFile -Path $RunSchemaPath
         $MetricsSchema = Read-JsonFile -Path $MetricsSchemaPath
         $MetricsPolicySchema = Read-JsonFile -Path $MetricsPolicySchemaPath
+        $ReportSchema = Read-JsonFile -Path $ReportSchemaPath
+        $AnalysisSchema = Read-JsonFile -Path $AnalysisSchemaPath
         $PlanExample = Read-JsonFile -Path $PlanExamplePath
         $DoctorExample = Read-JsonFile -Path $DoctorExamplePath
         $ResultExample = Read-JsonFile -Path $ResultExamplePath
         $RunExample = Read-JsonFile -Path $RunExamplePath
         $MetricsExample = Read-JsonFile -Path $MetricsExamplePath
         $MetricsPolicyExample = Read-JsonFile -Path $MetricsPolicyExamplePath
+        $ReportExample = Read-JsonFile -Path $ReportExamplePath
+        $AnalysisExample = Read-JsonFile -Path $AnalysisExamplePath
 
         if ($PlanSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
             $Failures.Add('Unexpected JSON Schema dialect in plan.schema.json')
@@ -191,12 +203,19 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             $Failures.Add('Unexpected JSON Schema dialect in metrics-policy.schema.json')
         }
 
+        if ($ReportSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema' -or
+            $AnalysisSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in report or analysis schema')
+        }
+
         if ($PlanSchema.properties.schemaVersion.const -ne 1 -or
             $DoctorSchema.properties.schemaVersion.const -ne 1 -or
             $ResultSchema.properties.schemaVersion.const -ne 1 -or
             $RunSchema.properties.schemaVersion.const -ne 1 -or
             $MetricsSchema.properties.schemaVersion.const -ne 1 -or
-            $MetricsPolicySchema.properties.schemaVersion.const -ne 1) {
+            $MetricsPolicySchema.properties.schemaVersion.const -ne 1 -or
+            $ReportSchema.properties.schemaVersion.const -ne 1 -or
+            $AnalysisSchema.properties.schemaVersion.const -ne 1) {
             $Failures.Add('onec-test schemaVersion must be 1')
         }
 
@@ -229,6 +248,9 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             -Value $MetricsPolicyExample `
             -Required @($MetricsPolicySchema.required) `
             -Context 'config/metrics-policy.example.json'
+
+        Test-RequiredProperties -Value $ReportExample -Required @($ReportSchema.required) -Context 'examples/report.json'
+        Test-RequiredProperties -Value $AnalysisExample -Required @($AnalysisSchema.required) -Context 'examples/analysis.json'
 
         if ($PlanExample.schemaVersion -ne $PlanSchema.properties.schemaVersion.const) {
             $Failures.Add('Schema version mismatch in examples/plan.json')
@@ -397,4 +419,4 @@ if ($Failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 6."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 8."

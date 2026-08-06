@@ -97,6 +97,11 @@ target.write_text(json.dumps({'fileinfos': [{
 
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["checks"][0]["status"], "pass")
+        self.assertEqual(result["checks"][0]["measurements"]["testCount"], 2)
+        self.assertEqual(
+            result["checks"][0]["measurements"]["coverageStatus"],
+            "not_available",
+        )
         self.assertEqual(result["failures"], [])
 
     def test_yaxunit_assertion_is_product_failure(self) -> None:
@@ -345,9 +350,38 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertTrue(Path(result["doctor"]).is_file())
         self.assertTrue(Path(result["result"]).is_file())
         self.assertTrue(Path(result["metrics"]).is_file())
+        self.assertTrue(Path(result["report"]).is_file())
         metrics = json.loads(Path(result["metrics"]).read_text(encoding="utf-8"))
         self.assertEqual(metrics["checkCount"], 1)
         self.assertEqual(metrics["passedCheckCount"], 1)
+
+    def test_analyze_history_recommends_slowest_check_and_coverage(self) -> None:
+        history = self.repository / "history.jsonl"
+        records = [
+            {
+                "profile": "onec-development",
+                "durationMs": 1000 + index,
+                "checkDurationsMs": {"bsl_syntax": 100, "target_yaxunit": 800},
+                "regressionStatus": "pass",
+                "quality": {"coverageStatus": "not_available"},
+            }
+            for index in range(3)
+        ]
+        history.write_text(
+            "".join(json.dumps(item) + "\n" for item in records),
+            encoding="utf-8",
+        )
+
+        analysis = ONEC_TEST.analyze_history(
+            history, "onec-development"
+        )
+
+        self.assertEqual(analysis["sampleCount"], 3)
+        self.assertEqual(analysis["slowestChecks"][0]["id"], "target_yaxunit")
+        recommendation_ids = {
+            item["id"] for item in analysis["recommendations"]
+        }
+        self.assertIn("enable-code-coverage", recommendation_ids)
 
     def test_run_command_appends_history_and_compares_previous_run(self) -> None:
         self.run_pipeline({"git_diff_check": self.command_adapter(0)})

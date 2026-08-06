@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "profile": "onec-development",
+  "durationMs": 120000,
+  "durationChangePercent": -10.0,
+  "checks": { "total": 6, "passed": 6, "executed": 5, "reused": 1 },
+  "quality": {
+    "bslDiagnosticsTotal": 10,
+    "newBlockingDiagnostics": 0,
+    "testCount": 3,
+    "testFailureCount": 0,
+    "coverageStatus": "not_available",
+    "codeCoveragePercent": null
+  },
+  "regressions": [],
+  "journals": {
+    "evidenceFiles": 2,
+    "registrationLogChanges": 4,
+    "technologicalLogChanges": 0
+  },
+  "metrics": "artifacts/onec-test/run/metrics.json"
+}

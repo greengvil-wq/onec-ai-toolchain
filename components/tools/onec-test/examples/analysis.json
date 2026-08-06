@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "profile": "onec-development",
+  "sampleCount": 5,
+  "averageDurationMs": 120000,
+  "regressionCount": 0,
+  "slowestChecks": [
+    { "id": "target_yaxunit", "averageDurationMs": 42000 }
+  ],
+  "recommendations": [
+    {
+      "id": "enable-code-coverage",
+      "priority": "medium",
+      "action": "Integrate a 1C code-coverage source; YAxUnit currently reports test counts only."
+    }
+  ],
+  "history": "artifacts/onec-test/history.jsonl"
+}

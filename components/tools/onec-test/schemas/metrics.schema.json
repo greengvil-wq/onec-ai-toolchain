@@ -15,6 +15,7 @@
     "executedCheckCount",
     "reusedCheckCount",
     "checkDurationsMs",
+    "quality",
     "comparison",
     "regressionStatus",
     "regressions",
@@ -34,6 +35,17 @@
     "checkDurationsMs": {
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "quality": {
+      "type": "object",
+      "required": [
+        "bslDiagnosticsTotal",
+        "newBlockingDiagnostics",
+        "testCount",
+        "testFailureCount",
+        "coverageStatus",
+        "codeCoveragePercent"
+      ]
     },
     "comparison": {
       "type": ["object", "null"]

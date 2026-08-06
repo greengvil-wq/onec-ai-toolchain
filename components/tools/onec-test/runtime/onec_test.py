@@ -1130,12 +1130,26 @@ def run_yaxunit_adapter(
             failure_type = "infra_failure" if return_code else "test_failure"
         summary = raw_result.get("failureReason") or "YAxUnit run failed."
 
+    measurements = {}
+    if raw_result is not None:
+        measurements = {
+            "testCount": int(raw_result.get("testCount") or 0),
+            "failureCount": int(raw_result.get("failureCount") or 0),
+            "errorCount": int(raw_result.get("errorCount") or 0),
+            "skippedCount": int(raw_result.get("skippedCount") or 0),
+            "testDurationMs": int(
+                raw_result.get("durationMilliseconds") or duration_ms
+            ),
+            "coverageStatus": "not_available",
+            "codeCoveragePercent": None,
+        }
     check = {
         "id": check_id,
         "status": status,
         "durationMs": duration_ms,
         "summary": summary,
         "evidence": evidence,
+        "measurements": measurements,
     }
     if failure_type:
         failure = {
@@ -1233,6 +1247,7 @@ def run_bsl_adapter(
     )
     duration_ms = int((utc_now() - started).total_seconds() * 1000)
     evidence = [log_path.as_posix()]
+    measurements = {}
     failure = None
     if execution_error:
         summary = f"BSL adapter could not run: {execution_error}"
@@ -1272,6 +1287,12 @@ def run_bsl_adapter(
         )
         status = "pass" if not new_failures else "fail"
         failure_type = None if not new_failures else "product_failure"
+        severity_counts = Counter(str(item["severity"]) for item in diagnostics)
+        measurements = {
+            "diagnosticsTotal": len(diagnostics),
+            "newBlockingDiagnostics": len(new_failures),
+            "diagnosticsBySeverity": dict(sorted(severity_counts.items())),
+        }
 
     if failure_type:
         failure = {
@@ -1288,6 +1309,7 @@ def run_bsl_adapter(
         "durationMs": duration_ms,
         "summary": summary,
         "evidence": evidence,
+        "measurements": measurements,
     }, failure
 
 
@@ -1600,6 +1622,44 @@ def record_run_metrics(
 
     comparison = None
     regressions: list[dict[str, Any]] = []
+    executed_checks = [
+        item
+        for item in checks
+        if not str(item.get("summary", "")).startswith(
+            "Reused equivalent result"
+        )
+    ]
+    bsl_measurements = next(
+        (
+            item.get("measurements", {})
+            for item in executed_checks
+            if item.get("id") == "bsl_syntax"
+        ),
+        {},
+    )
+    yaxunit_measurements = [
+        item.get("measurements", {})
+        for item in executed_checks
+        if item.get("id") in {"target_yaxunit", "dependent_tests", "full_yaxunit"}
+    ]
+    quality = {
+        "bslDiagnosticsTotal": bsl_measurements.get("diagnosticsTotal"),
+        "newBlockingDiagnostics": bsl_measurements.get(
+            "newBlockingDiagnostics"
+        ),
+        "testCount": sum(
+            int(item.get("testCount", 0)) for item in yaxunit_measurements
+        ),
+        "testFailureCount": sum(
+            int(item.get("failureCount", 0))
+            + int(item.get("errorCount", 0))
+            for item in yaxunit_measurements
+        ),
+        "coverageStatus": (
+            "not_available" if yaxunit_measurements else "not_measured"
+        ),
+        "codeCoveragePercent": None,
+    }
     if previous is not None:
         previous_duration = int(previous["durationMs"])
         delta = duration_ms - previous_duration
@@ -1613,6 +1673,18 @@ def record_run_metrics(
                 else None
             ),
             "checkDurationChangesPercent": {},
+            "qualityChanges": {
+                "bslDiagnosticsDelta": (
+                    quality["bslDiagnosticsTotal"]
+                    - previous.get("quality", {}).get("bslDiagnosticsTotal")
+                    if quality["bslDiagnosticsTotal"] is not None
+                    and previous.get("quality", {}).get("bslDiagnosticsTotal")
+                    is not None
+                    else None
+                ),
+                "testCountDelta": quality["testCount"]
+                - int(previous.get("quality", {}).get("testCount", 0)),
+            },
         }
         previous_checks = previous.get("checkDurationsMs", {})
         for item in checks:
@@ -1694,6 +1766,7 @@ def record_run_metrics(
         "checkDurationsMs": {
             item["id"]: int(item.get("durationMs", 0)) for item in checks
         },
+        "quality": quality,
         "comparison": comparison,
         "regressionStatus": "regression" if regressions else "pass",
         "regressions": regressions,
@@ -1742,6 +1815,183 @@ def load_metrics_policy(path: str | None) -> dict[str, Any]:
     return policy
 
 
+def write_efficiency_report(metrics_path: Path, output: Path) -> tuple[Path, Path]:
+    metrics = read_json(metrics_path)
+    journal_files = list(output.rglob("journal-evidence.json"))
+    registration_changes = 0
+    technological_changes = 0
+    for journal_file in journal_files:
+        journal = read_json(journal_file)
+        registration_changes += len(
+            journal.get("registrationLog", {}).get("changedFiles", [])
+        )
+        technological_changes += len(
+            journal.get("technologicalLog", {}).get("changedFiles", [])
+        )
+    comparison = metrics.get("comparison") or {}
+    report = {
+        "schemaVersion": 1,
+        "status": metrics["status"],
+        "profile": metrics["profile"],
+        "durationMs": metrics["durationMs"],
+        "durationChangePercent": comparison.get("durationChangePercent"),
+        "checks": {
+            "total": metrics["checkCount"],
+            "passed": metrics["passedCheckCount"],
+            "executed": metrics["executedCheckCount"],
+            "reused": metrics["reusedCheckCount"],
+        },
+        "quality": metrics["quality"],
+        "regressions": metrics["regressions"],
+        "journals": {
+            "evidenceFiles": len(journal_files),
+            "registrationLogChanges": registration_changes,
+            "technologicalLogChanges": technological_changes,
+        },
+        "metrics": metrics_path.as_posix(),
+    }
+    json_path = output / "report.json"
+    markdown_path = output / "report.md"
+    json_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    quality = report["quality"]
+    markdown_path.write_text(
+        "# onec-test efficiency report\n\n"
+        f"- Status: `{report['status']}`\n"
+        f"- Duration: `{report['durationMs']} ms`\n"
+        f"- Duration change: `{report['durationChangePercent']}`\n"
+        f"- Checks: `{report['checks']['passed']}/{report['checks']['total']}`\n"
+        f"- Reused checks: `{report['checks']['reused']}`\n"
+        f"- BSL diagnostics: `{quality['bslDiagnosticsTotal']}`\n"
+        f"- New blocking diagnostics: `{quality['newBlockingDiagnostics']}`\n"
+        f"- YAxUnit tests: `{quality['testCount']}`\n"
+        f"- Code coverage: `{quality['coverageStatus']}`\n"
+        f"- Registration log changes: `{registration_changes}`\n"
+        f"- Technological log changes: `{technological_changes}`\n"
+        f"- Regressions: `{len(report['regressions'])}`\n",
+        encoding="utf-8",
+    )
+    return json_path, markdown_path
+
+
+def analyze_history(
+    history_path: Path, profile: str, limit: int = 20
+) -> dict[str, Any]:
+    records = []
+    if history_path.is_file():
+        for line in history_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                item = json.loads(line)
+                if item.get("profile") == profile:
+                    records.append(item)
+    records = records[-limit:]
+    duration_values = [int(item.get("durationMs", 0)) for item in records]
+    check_samples: dict[str, list[int]] = defaultdict(list)
+    for item in records:
+        for check_id, duration in item.get("checkDurationsMs", {}).items():
+            if int(duration) > 0:
+                check_samples[check_id].append(int(duration))
+    average_checks = {
+        check_id: round(sum(values) / len(values))
+        for check_id, values in check_samples.items()
+    }
+    slowest = sorted(
+        average_checks.items(), key=lambda item: item[1], reverse=True
+    )[:3]
+    regression_count = sum(
+        item.get("regressionStatus") == "regression" for item in records
+    )
+    recommendations = []
+    if len(records) < 3:
+        recommendations.append(
+            {
+                "id": "collect-more-samples",
+                "priority": "medium",
+                "action": "Collect at least three comparable runs before tuning thresholds.",
+            }
+        )
+    if regression_count:
+        recommendations.append(
+            {
+                "id": "investigate-regressions",
+                "priority": "high",
+                "action": "Inspect checks that exceeded the configured regression thresholds.",
+            }
+        )
+    if slowest:
+        recommendations.append(
+            {
+                "id": "optimize-slowest-check",
+                "priority": "medium",
+                "action": f"Optimize the slowest check: {slowest[0][0]} ({slowest[0][1]} ms average).",
+            }
+        )
+    if any(
+        item.get("quality", {}).get("coverageStatus") == "not_available"
+        for item in records
+    ):
+        recommendations.append(
+            {
+                "id": "enable-code-coverage",
+                "priority": "medium",
+                "action": "Integrate a 1C code-coverage source; YAxUnit currently reports test counts only.",
+            }
+        )
+    return {
+        "schemaVersion": 1,
+        "profile": profile,
+        "sampleCount": len(records),
+        "averageDurationMs": (
+            round(sum(duration_values) / len(duration_values))
+            if duration_values
+            else None
+        ),
+        "regressionCount": regression_count,
+        "slowestChecks": [
+            {"id": check_id, "averageDurationMs": duration}
+            for check_id, duration in slowest
+        ],
+        "recommendations": recommendations,
+        "history": history_path.as_posix(),
+    }
+
+
+def analyze_command(args: argparse.Namespace) -> int:
+    output = Path(args.output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    analysis = analyze_history(
+        Path(args.history).resolve(), args.profile, int(args.limit)
+    )
+    json_path = output / "analysis.json"
+    markdown_path = output / "analysis.md"
+    json_path.write_text(
+        json.dumps(analysis, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        "# onec-test improvement analysis",
+        "",
+        f"- Profile: `{analysis['profile']}`",
+        f"- Samples: `{analysis['sampleCount']}`",
+        f"- Average duration: `{analysis['averageDurationMs']}`",
+        f"- Regressions: `{analysis['regressionCount']}`",
+        "",
+        "## Recommendations",
+        "",
+    ]
+    lines.extend(
+        f"- [{item['priority']}] {item['action']}"
+        for item in analysis["recommendations"]
+    )
+    markdown_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(json.dumps(analysis, ensure_ascii=False, indent=2))
+    print(f"Analysis JSON: {json_path}")
+    print(f"Analysis Markdown: {markdown_path}")
+    return EXIT_SUCCESS
+
+
 def run_command(args: argparse.Namespace) -> int:
     started = utc_now()
     repository = Path(args.repository).resolve()
@@ -1778,6 +2028,8 @@ def run_command(args: argparse.Namespace) -> int:
             summary, None, output, history, metrics_policy
         )
         summary["metrics"] = metrics_path.as_posix()
+        report_path, _ = write_efficiency_report(metrics_path, output)
+        summary["report"] = report_path.as_posix()
         json_path, markdown_path = write_run_summary(summary, output)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         print(f"Run JSON: {json_path}")
@@ -1842,6 +2094,8 @@ def run_command(args: argparse.Namespace) -> int:
         summary, result, output, history, metrics_policy
     )
     summary["metrics"] = metrics_path.as_posix()
+    report_path, _ = write_efficiency_report(metrics_path, output)
+    summary["report"] = report_path.as_posix()
     json_path, markdown_path = write_run_summary(summary, output)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"Run JSON: {json_path}")
@@ -1926,6 +2180,16 @@ def create_parser() -> argparse.ArgumentParser:
         help="Optional thresholds for automated performance regression detection.",
     )
     run_parser.set_defaults(handler=run_command)
+    analyze_parser = subparsers.add_parser(
+        "analyze", help="Analyze verification history and propose improvements."
+    )
+    analyze_parser.add_argument("--history", required=True)
+    analyze_parser.add_argument("--profile", required=True)
+    analyze_parser.add_argument("--limit", type=int, default=20)
+    analyze_parser.add_argument(
+        "--output", default="artifacts/onec-test/analysis"
+    )
+    analyze_parser.set_defaults(handler=analyze_command)
     return parser
 
 

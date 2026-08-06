@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greengvil-wq.github.io/onec-ai-toolchain/schemas/onec-test-report.schema.json",
+  "title": "onec-test efficiency report",
+  "type": "object",
+  "required": [
+    "schemaVersion", "status", "profile", "durationMs",
+    "durationChangePercent", "checks", "quality", "regressions",
+    "journals", "metrics"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "status": { "type": "string" },
+    "profile": { "type": "string" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "durationChangePercent": { "type": ["number", "null"] },
+    "checks": { "type": "object" },
+    "quality": { "type": "object" },
+    "regressions": { "type": "array" },
+    "journals": { "type": "object" },
+    "metrics": { "type": "string" }
+  },
+  "additionalProperties": false
+}

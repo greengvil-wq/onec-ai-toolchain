@@ -8,5 +8,6 @@
   "plan": "artifacts/onec-test/run/plan/plan.json",
   "doctor": "artifacts/onec-test/run/doctor/doctor.json",
   "result": "artifacts/onec-test/run/verify/result.json",
-  "metrics": "artifacts/onec-test/run/metrics.json"
+  "metrics": "artifacts/onec-test/run/metrics.json",
+  "report": "artifacts/onec-test/run/report.json"
 }

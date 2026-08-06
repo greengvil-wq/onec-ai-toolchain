@@ -13,6 +13,14 @@
     "target_yaxunit": 42000,
     "dependent_tests": 0
   },
+  "quality": {
+    "bslDiagnosticsTotal": 12,
+    "newBlockingDiagnostics": 0,
+    "testCount": 3,
+    "testFailureCount": 0,
+    "coverageStatus": "not_available",
+    "codeCoveragePercent": null
+  },
   "comparison": {
     "previousRun": "artifacts/onec-test/previous/run.json",
     "previousDurationMs": 160000,
@@ -21,6 +29,10 @@
     "checkDurationChangesPercent": {
       "target_yaxunit": -25.0,
       "dependent_tests": null
+    },
+    "qualityChanges": {
+      "bslDiagnosticsDelta": -2,
+      "testCountDelta": 0
     }
   },
   "regressionStatus": "pass",

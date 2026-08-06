@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greengvil-wq.github.io/onec-ai-toolchain/schemas/onec-test-analysis.schema.json",
+  "title": "onec-test improvement analysis",
+  "type": "object",
+  "required": [
+    "schemaVersion", "profile", "sampleCount", "averageDurationMs",
+    "regressionCount", "slowestChecks", "recommendations", "history"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "profile": { "type": "string" },
+    "sampleCount": { "type": "integer", "minimum": 0 },
+    "averageDurationMs": { "type": ["integer", "null"] },
+    "regressionCount": { "type": "integer", "minimum": 0 },
+    "slowestChecks": { "type": "array" },
+    "recommendations": { "type": "array" },
+    "history": { "type": "string" }
+  },
+  "additionalProperties": false
+}
