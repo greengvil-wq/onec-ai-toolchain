@@ -1,4 +1,5 @@
 import json
+import hashlib
 import os
 import sys
 import tempfile
@@ -14,6 +15,8 @@ from onec_sandbox import (  # noqa: E402
     execute_request,
     inspect_payload,
     load_registry,
+    validate_backup_manifest,
+    validate_tool_result,
     validate_registry,
 )
 
@@ -140,6 +143,73 @@ class SandboxPolicyTests(unittest.TestCase):
         ):
             with self.subTest(code=code), self.assertRaises(PolicyError):
                 inspect_payload("code-read", code)
+
+    def test_write_requires_explicit_mutation_and_rejects_external_effects(self):
+        self.assertTrue(
+            inspect_payload(
+                "code-write",
+                'ЗаписьЖурналаРегистрации("onec-sandbox.validation"); Результат = Истина;',
+            )["safeForPilot"]
+        )
+        for code in (
+            "Результат = 1;",
+            'ЗапуститьПриложение("cmd.exe"); Результат = Истина;',
+        ):
+            with self.subTest(code=code), self.assertRaises(PolicyError):
+                inspect_payload("code-write", code)
+
+    def test_backup_manifest_is_bound_to_database_and_hash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            backup = Path(folder) / "copy.dt"
+            backup.write_bytes(b"verified backup")
+            manifest = Path(folder) / "backup.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "database": "copy",
+                        "createdAtUtc": "2999-01-01T00:00:00+00:00",
+                        "backupPath": str(backup),
+                        "sha256": hashlib.sha256(backup.read_bytes()).hexdigest(),
+                        "sizeBytes": backup.stat().st_size,
+                        "verified": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(PolicyError):
+                validate_backup_manifest(manifest, "copy")
+
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            from datetime import datetime, timezone
+
+            data["createdAtUtc"] = datetime.now(timezone.utc).isoformat()
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            self.assertEqual(validate_backup_manifest(manifest, "copy")["database"], "copy")
+            with self.assertRaises(PolicyError):
+                validate_backup_manifest(manifest, "another")
+
+    def test_mutation_execute_requires_backup_manifest(self):
+        registry = self.registry()
+        registry["databases"][1]["allowedOperations"].append("code-write")
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(PolicyError):
+            execute_request(
+                registry,
+                "copy",
+                "code-write",
+                'ЗаписьЖурналаРегистрации("test"); Результат = Истина;',
+                Path(folder) / "audit.jsonl",
+            )
+
+    def test_application_level_error_is_not_success(self):
+        with self.assertRaises(PolicyError):
+            inspect_payload("code-write", "Результат = 1;")
+        from onec_sandbox import BackendError
+
+        with self.assertRaises(BackendError):
+            validate_tool_result(
+                {"content": [{"type": "text", "text": '{"success":false,"error":"failure"}'}]}
+            )
 
     def test_execute_uses_mcp_and_writes_hash_only_audit(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), MockMcpHandler)

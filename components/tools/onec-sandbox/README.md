@@ -19,7 +19,7 @@
 - `code-write` — код, который может изменять данные;
 - `migration` — ограниченный миграционный сценарий с обязательной резервной копией.
 
-`code-write` и `migration` запрещены для `tool-development`. На копии продуктивной базы они разрешаются только явной политикой. Режим `production` всегда блокируется независимо от локальных флагов.
+`migration` запрещена для `tool-development`. Проверочный `code-write` допускается там только при локальном флаге `allowToolValidationWrites`, явном разрешении операции и проверенной резервной копии. На копии продуктивной базы изменяющие операции разрешаются только явной политикой. Режим `production` всегда блокируется независимо от локальных флагов.
 
 ## Проверка локального реестра
 
@@ -64,4 +64,22 @@ py -3 tools/onec_sandbox.py execute `
     --audit artifacts/onec-sandbox/audit.jsonl
 ```
 
-Исполнимая команда поддерживает только `query-read` и `code-read`. `code-write` и `migration` остаются заблокированы до отдельного инкремента с резервным копированием, техническим журналом и откатом.
+Для `code-write` и `migration` команда требует свежий манифест резервной копии, связанный с выбранной базой и содержащий фактические размер и SHA-256 файла:
+
+```powershell
+.\tools\onec_sandbox_support\New-OnecSandboxBackup.ps1 `
+    -DatabaseId application-copy `
+    -ConnectionString '<локальная строка подключения>' `
+    -OnecExecutable '<путь к 1cv8.exe>' `
+    -OutputDirectory '<локальный каталог резервных копий>'
+
+py -3 tools/onec_sandbox.py execute `
+    --registry config/onec-sandbox.local.json `
+    --database application-copy `
+    --operation code-write `
+    --payload-file artifacts/request.bsl `
+    --backup-manifest '<созданный backup.json>' `
+    --audit artifacts/onec-sandbox/audit.jsonl
+```
+
+Восстановление выполняется отдельной командой с точным подтверждением `RESTORE:<database-id>`. Она повторно проверяет размер и хэш резервной копии до вызова `/RestoreIB`. Наличие манифеста не заменяет сбор журнала регистрации и технологического журнала: для изменяющего пилота оба источника доказательств обязательны.

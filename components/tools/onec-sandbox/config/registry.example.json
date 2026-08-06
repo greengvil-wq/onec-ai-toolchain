@@ -6,6 +6,7 @@
       "purpose": "tool-development",
       "connection": "<local connection string>",
       "allowedOperations": ["query-read", "code-read"],
+      "allowToolValidationWrites": false,
       "productionMarker": false,
       "maxRows": 100,
       "mcp": {
@@ -20,7 +21,7 @@
       "connection": "<local connection string>",
       "allowedOperations": ["query-read", "code-read", "code-write", "migration"],
       "productionMarker": false,
-      "backupRequiredFor": ["migration"],
+      "backupRequiredFor": ["code-write", "migration"],
       "maxRows": 100,
       "mcp": {
         "endpoint": "https://isolated-copy.example.invalid/mcp",

@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 13,
+  "version": 14,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
@@ -43,6 +43,10 @@
     {
       "source": "components/tools/onec-sandbox/runtime/onec_sandbox.py",
       "target": "tools/onec_sandbox.py"
+    },
+    {
+      "source": "components/tools/onec-sandbox/powershell",
+      "target": "tools/onec_sandbox_support"
     },
     {
       "source": "components/tools/onec-sandbox/config/registry.example.json",

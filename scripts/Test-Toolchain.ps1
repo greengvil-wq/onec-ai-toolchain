@@ -17,6 +17,7 @@ $OnecSandboxPath = Join-Path $Root 'components/tools/onec-sandbox'
 $OnecSandboxRuntime = Join-Path $OnecSandboxPath 'runtime/onec_sandbox.py'
 $OnecSandboxTests = Join-Path $OnecSandboxPath 'tests'
 $OnecSandboxExample = Join-Path $OnecSandboxPath 'config/registry.example.json'
+$OnecSandboxPowerShell = Join-Path $OnecSandboxPath 'powershell'
 
 function Read-JsonFile {
     param(
@@ -433,6 +434,24 @@ elseif ($PythonCommand) {
 
     if ($LASTEXITCODE -ne 0) {
         $Failures.Add("onec-sandbox unit tests failed with exit code $LASTEXITCODE")
+    }
+}
+
+if (-not (Test-Path -LiteralPath $OnecSandboxPowerShell -PathType Container)) {
+    $Failures.Add("Missing onec-sandbox PowerShell helpers: $OnecSandboxPowerShell")
+}
+else {
+    foreach ($PowerShellFile in @(Get-ChildItem -LiteralPath $OnecSandboxPowerShell -Filter '*.ps1' -File)) {
+        $Tokens = $null
+        $ParseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            $PowerShellFile.FullName,
+            [ref]$Tokens,
+            [ref]$ParseErrors
+        ) | Out-Null
+        foreach ($ParseError in @($ParseErrors)) {
+            $Failures.Add("PowerShell syntax error in $($PowerShellFile.Name): $($ParseError.Message)")
+        }
     }
 }
 

@@ -11,7 +11,7 @@ import re
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -21,7 +21,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 PURPOSES = {"tool-development", "production-copy", "production"}
 OPERATIONS = {"query-read", "code-read", "code-write", "migration"}
-EXECUTABLE_OPERATIONS = {"query-read", "code-read"}
+EXECUTABLE_OPERATIONS = OPERATIONS
 TOOL_DEVELOPMENT_OPERATIONS = {"query-read", "code-read"}
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 DENIED_QUERY_PATTERNS = {
@@ -103,9 +103,12 @@ def validate_registry(data: dict[str, Any]) -> None:
             raise PolicyError(f"production database {database_id} must allow no operations")
         if database["productionMarker"] and allowed:
             raise PolicyError(f"production-marked database {database_id} must allow no operations")
-        if purpose == "tool-development" and not set(allowed).issubset(TOOL_DEVELOPMENT_OPERATIONS):
+        tool_development_operations = set(TOOL_DEVELOPMENT_OPERATIONS)
+        if database.get("allowToolValidationWrites") is True:
+            tool_development_operations.add("code-write")
+        if purpose == "tool-development" and not set(allowed).issubset(tool_development_operations):
             raise PolicyError(
-                f"tool-development database {database_id} may only allow query-read and code-read"
+                f"tool-development database {database_id} contains operations outside its validation policy"
             )
 
         backend = database.get("mcp")
@@ -156,6 +159,45 @@ def authorize(data: dict[str, Any], database_id: str, operation: str, backup: bo
     }
 
 
+def validate_backup_manifest(path: Path, database_id: str, max_age_hours: int = 24) -> dict[str, Any]:
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise PolicyError(f"cannot read backup manifest: {error}") from error
+    required = {"schemaVersion", "database", "createdAtUtc", "backupPath", "sha256", "sizeBytes", "verified"}
+    missing = sorted(required - set(manifest))
+    if missing:
+        raise PolicyError("backup manifest misses: " + ", ".join(missing))
+    if manifest["schemaVersion"] != 1 or manifest["database"] != database_id or manifest["verified"] is not True:
+        raise PolicyError("backup manifest does not authorize this database")
+    try:
+        created = datetime.fromisoformat(str(manifest["createdAtUtc"]).replace("Z", "+00:00"))
+    except (TypeError, ValueError) as error:
+        raise PolicyError("backup manifest has invalid createdAtUtc") from error
+    try:
+        expected_size = int(manifest["sizeBytes"])
+    except (TypeError, ValueError) as error:
+        raise PolicyError("backup manifest has invalid sizeBytes") from error
+    if created.tzinfo is None:
+        raise PolicyError("backup manifest createdAtUtc must include a timezone")
+    now = datetime.now(timezone.utc)
+    if created > now + timedelta(minutes=5) or now - created > timedelta(hours=max_age_hours):
+        raise PolicyError("backup manifest is not recent")
+    backup_path = Path(str(manifest["backupPath"]))
+    if not backup_path.is_file():
+        raise PolicyError("backup file does not exist")
+    actual_size = backup_path.stat().st_size
+    if actual_size <= 0 or actual_size != expected_size:
+        raise PolicyError("backup file size does not match manifest")
+    digest = hashlib.sha256()
+    with backup_path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest().lower() != str(manifest["sha256"]).lower():
+        raise PolicyError("backup file hash does not match manifest")
+    return manifest
+
+
 def inspect_payload(operation: str, payload: str, max_characters: int = 20_000) -> dict[str, Any]:
     text = payload.strip()
     if not text:
@@ -172,8 +214,22 @@ def inspect_payload(operation: str, payload: str, max_characters: int = 20_000) 
         if not re.search(r"\bрезультат\s*=", text, re.IGNORECASE):
             findings.append("result-assignment-required")
         findings.extend(name for name, pattern in DENIED_CODE_PATTERNS.items() if pattern.search(text))
-    else:
-        raise PolicyError(f"operation {operation} is not executable in this increment")
+    elif operation in {"code-write", "migration"}:
+        findings.extend(
+            name
+            for name, pattern in DENIED_CODE_PATTERNS.items()
+            if name not in {"transaction", "data-write", "object-creation"} and pattern.search(text)
+        )
+        if operation == "code-write" and not (
+            DENIED_CODE_PATTERNS["data-write"].search(text)
+            or re.search(r"\bЗаписьЖурналаРегистрации\s*\(", text, re.IGNORECASE)
+        ):
+            findings.append("explicit-write-required")
+        if operation == "migration":
+            if not DENIED_CODE_PATTERNS["transaction"].search(text):
+                findings.append("transaction-required")
+            if not DENIED_CODE_PATTERNS["data-write"].search(text):
+                findings.append("data-write-required")
 
     if findings:
         raise PolicyError("payload rejected: " + ", ".join(sorted(set(findings))))
@@ -262,12 +318,27 @@ def append_audit(path: Path, record: dict[str, Any]) -> None:
         stream.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
+def validate_tool_result(result: dict[str, Any]) -> None:
+    if result.get("isError") is True:
+        raise BackendError("MCP tool reported an error")
+    for item in result.get("content", []):
+        if not isinstance(item, dict) or item.get("type") != "text":
+            continue
+        try:
+            application_result = json.loads(item.get("text", ""))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(application_result, dict) and application_result.get("success") is False:
+            raise BackendError("1C execution reported an error")
+
+
 def execute_request(
     registry: dict[str, Any],
     database_id: str,
     operation: str,
     payload: str,
     audit_path: Path,
+    backup_manifest_path: Path | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     request_id = str(uuid.uuid4())
@@ -282,7 +353,12 @@ def execute_request(
         "payloadSha256": hashlib.sha256(payload.strip().encode("utf-8")).hexdigest(),
     }
     try:
-        authorize(registry, database_id, operation, backup=False)
+        backup_manifest = None
+        if operation in {"code-write", "migration"}:
+            if backup_manifest_path is None:
+                raise PolicyError(f"operation {operation} requires a backup manifest")
+            backup_manifest = validate_backup_manifest(backup_manifest_path, database_id)
+        authorize(registry, database_id, operation, backup=backup_manifest is not None)
         inspection = inspect_payload(operation, payload)
         if operation not in EXECUTABLE_OPERATIONS:
             raise PolicyError(f"operation {operation} is not executable")
@@ -298,6 +374,7 @@ def execute_request(
             result = client.call("execute_query", {"query": payload, "limit": database.get("maxRows", 100)})
         else:
             result = client.call("execute_code", {"code": payload, "execution_context": "server"})
+        validate_tool_result(result)
         serialized_result = json.dumps(result, ensure_ascii=False, sort_keys=True)
         record.update(
             {
@@ -306,6 +383,8 @@ def execute_request(
                 "responseSha256": hashlib.sha256(serialized_result.encode("utf-8")).hexdigest(),
             }
         )
+        if backup_manifest is not None:
+            record["backupSha256"] = backup_manifest["sha256"]
         return {"requestId": request_id, "result": result}
     except (PolicyError, BackendError) as error:
         is_policy_error = isinstance(error, PolicyError)
@@ -341,6 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
     execute.add_argument("--operation", choices=sorted(EXECUTABLE_OPERATIONS), required=True)
     execute.add_argument("--payload-file", type=Path, required=True)
     execute.add_argument("--audit", type=Path, required=True)
+    execute.add_argument("--backup-manifest", type=Path)
     return parser
 
 
@@ -369,6 +449,7 @@ def main() -> int:
                     args.operation,
                     read_payload(args.payload_file),
                     args.audit,
+                    args.backup_manifest,
                 )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
