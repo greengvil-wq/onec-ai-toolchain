@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "profile": "onec-development",
+  "status": "pass",
+  "recordedAtUtc": "2026-08-06T06:00:00Z",
+  "durationMs": 120000,
+  "checkCount": 2,
+  "passedCheckCount": 2,
+  "executedCheckCount": 1,
+  "reusedCheckCount": 1,
+  "checkDurationsMs": {
+    "target_yaxunit": 42000,
+    "dependent_tests": 0
+  },
+  "comparison": {
+    "previousRun": "artifacts/onec-test/previous/run.json",
+    "previousDurationMs": 160000,
+    "durationDeltaMs": -40000,
+    "durationChangePercent": -25.0
+  },
+  "run": "artifacts/onec-test/current/run.json"
+}

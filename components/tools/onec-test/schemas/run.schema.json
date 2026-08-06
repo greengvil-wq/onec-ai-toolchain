@@ -12,7 +12,8 @@
     "summary",
     "plan",
     "doctor",
-    "result"
+    "result",
+    "metrics"
   ],
   "properties": {
     "schemaVersion": { "const": 1 },
@@ -31,7 +32,8 @@
     "summary": { "type": "string", "minLength": 1 },
     "plan": { "type": "string", "minLength": 1 },
     "doctor": { "type": "string", "minLength": 1 },
-    "result": { "type": ["string", "null"] }
+    "result": { "type": ["string", "null"] },
+    "metrics": { "type": "string", "minLength": 1 }
   },
   "additionalProperties": false
 }

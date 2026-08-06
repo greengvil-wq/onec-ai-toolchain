@@ -285,7 +285,15 @@ target.write_text(json.dumps({'fileinfos': [{
         tracked.write_text("before\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(self.repository), "add", "tracked.txt"], check=True)
         subprocess.run(
-            ["git", "-C", str(self.repository), "commit", "-m", "baseline"],
+            [
+                "git",
+                "-C",
+                str(self.repository),
+                "commit",
+                "--allow-empty",
+                "-m",
+                "baseline",
+            ],
             check=True,
             capture_output=True,
         )
@@ -336,6 +344,24 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertTrue(Path(result["plan"]).is_file())
         self.assertTrue(Path(result["doctor"]).is_file())
         self.assertTrue(Path(result["result"]).is_file())
+        self.assertTrue(Path(result["metrics"]).is_file())
+        metrics = json.loads(Path(result["metrics"]).read_text(encoding="utf-8"))
+        self.assertEqual(metrics["checkCount"], 1)
+        self.assertEqual(metrics["passedCheckCount"], 1)
+
+    def test_run_command_appends_history_and_compares_previous_run(self) -> None:
+        self.run_pipeline({"git_diff_check": self.command_adapter(0)})
+        _, result = self.run_pipeline(
+            {"git_diff_check": self.command_adapter(0)}
+        )
+
+        metrics = json.loads(Path(result["metrics"]).read_text(encoding="utf-8"))
+        history = self.repository / "history.jsonl"
+        records = history.read_text(encoding="utf-8").splitlines()
+
+        self.assertEqual(len(records), 2)
+        self.assertIsNotNone(metrics["comparison"])
+        self.assertIn("durationDeltaMs", metrics["comparison"])
 
     def test_run_command_reports_missing_adapter(self) -> None:
         code, result = self.run_pipeline({})

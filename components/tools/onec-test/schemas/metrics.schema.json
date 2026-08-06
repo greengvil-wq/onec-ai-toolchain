@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greengvil-wq.github.io/onec-ai-toolchain/schemas/onec-test-metrics.schema.json",
+  "title": "onec-test run metrics",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "profile",
+    "status",
+    "recordedAtUtc",
+    "durationMs",
+    "checkCount",
+    "passedCheckCount",
+    "executedCheckCount",
+    "reusedCheckCount",
+    "checkDurationsMs",
+    "comparison",
+    "run"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "profile": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "recordedAtUtc": { "type": "string", "format": "date-time" },
+    "durationMs": { "type": "integer", "minimum": 0 },
+    "checkCount": { "type": "integer", "minimum": 0 },
+    "passedCheckCount": { "type": "integer", "minimum": 0 },
+    "executedCheckCount": { "type": "integer", "minimum": 0 },
+    "reusedCheckCount": { "type": "integer", "minimum": 0 },
+    "checkDurationsMs": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "comparison": {
+      "type": ["object", "null"]
+    },
+    "run": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

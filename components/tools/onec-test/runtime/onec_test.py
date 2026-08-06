@@ -1551,10 +1551,90 @@ def write_run_summary(summary: dict[str, Any], output: Path) -> tuple[Path, Path
     return json_path, markdown_path
 
 
+def parse_utc(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def record_run_metrics(
+    summary: dict[str, Any],
+    result: dict[str, Any] | None,
+    output: Path,
+    history_path: Path,
+) -> Path:
+    duration_ms = max(
+        0,
+        round(
+            (
+                parse_utc(summary["finishedAtUtc"])
+                - parse_utc(summary["startedAtUtc"])
+            ).total_seconds()
+            * 1000
+        ),
+    )
+    checks = result.get("checks", []) if result else []
+    previous = None
+    if history_path.is_file():
+        for line in history_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            candidate = json.loads(line)
+            if candidate.get("profile") == summary["profile"]:
+                previous = candidate
+
+    comparison = None
+    if previous is not None:
+        previous_duration = int(previous["durationMs"])
+        delta = duration_ms - previous_duration
+        comparison = {
+            "previousRun": previous.get("run"),
+            "previousDurationMs": previous_duration,
+            "durationDeltaMs": delta,
+            "durationChangePercent": (
+                round(delta * 100 / previous_duration, 1)
+                if previous_duration
+                else None
+            ),
+        }
+
+    metrics = {
+        "schemaVersion": 1,
+        "profile": summary["profile"],
+        "status": summary["status"],
+        "recordedAtUtc": summary["finishedAtUtc"],
+        "durationMs": duration_ms,
+        "checkCount": len(checks),
+        "passedCheckCount": sum(item.get("status") == "pass" for item in checks),
+        "executedCheckCount": sum(int(item.get("durationMs", 0)) > 0 for item in checks),
+        "reusedCheckCount": sum(
+            int(item.get("durationMs", 0)) == 0
+            and str(item.get("summary", "")).startswith("Reused equivalent result")
+            for item in checks
+        ),
+        "checkDurationsMs": {
+            item["id"]: int(item.get("durationMs", 0)) for item in checks
+        },
+        "comparison": comparison,
+        "run": (output / "run.json").as_posix(),
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    metrics_path = output / "metrics.json"
+    metrics_path.write_text(
+        json.dumps(metrics, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    with history_path.open("a", encoding="utf-8", newline="\n") as history:
+        history.write(json.dumps(metrics, ensure_ascii=False) + "\n")
+    return metrics_path
+
+
 def run_command(args: argparse.Namespace) -> int:
     started = utc_now()
     repository = Path(args.repository).resolve()
     output = Path(args.output).resolve()
+    history = Path(
+        getattr(args, "history", None) or output.parent / "history.jsonl"
+    ).resolve()
     policy = read_json(Path(args.policy).resolve())
     advisor = load_advisor(
         Path(args.advisor_file).resolve() if args.advisor_file else None
@@ -1579,6 +1659,8 @@ def run_command(args: argparse.Namespace) -> int:
             "doctor": doctor_json.as_posix(),
             "result": None,
         }
+        metrics_path = record_run_metrics(summary, None, output, history)
+        summary["metrics"] = metrics_path.as_posix()
         json_path, markdown_path = write_run_summary(summary, output)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         print(f"Run JSON: {json_path}")
@@ -1639,6 +1721,8 @@ def run_command(args: argparse.Namespace) -> int:
         "doctor": doctor_json.as_posix(),
         "result": result_json.as_posix(),
     }
+    metrics_path = record_run_metrics(summary, result, output, history)
+    summary["metrics"] = metrics_path.as_posix()
     json_path, markdown_path = write_run_summary(summary, output)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"Run JSON: {json_path}")
@@ -1712,6 +1796,11 @@ def create_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--head", default=None)
     run_parser.add_argument("--advisor-file", default=None)
     run_parser.add_argument("--output", default="artifacts/onec-test/run")
+    run_parser.add_argument(
+        "--history",
+        default=None,
+        help="Optional JSON Lines history; defaults to the output parent directory.",
+    )
     run_parser.set_defaults(handler=run_command)
     return parser
 
