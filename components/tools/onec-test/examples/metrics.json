@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "profile": "onec-development",
   "status": "pass",
+  "comparisonKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "recordedAtUtc": "2026-08-06T06:00:00Z",
   "durationMs": 120000,
   "checkCount": 2,
@@ -16,7 +17,13 @@
     "previousRun": "artifacts/onec-test/previous/run.json",
     "previousDurationMs": 160000,
     "durationDeltaMs": -40000,
-    "durationChangePercent": -25.0
+    "durationChangePercent": -25.0,
+    "checkDurationChangesPercent": {
+      "target_yaxunit": -25.0,
+      "dependent_tests": null
+    }
   },
+  "regressionStatus": "pass",
+  "regressions": [],
   "run": "artifacts/onec-test/current/run.json"
 }

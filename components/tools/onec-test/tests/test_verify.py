@@ -363,6 +363,111 @@ target.write_text(json.dumps({'fileinfos': [{
         self.assertIsNotNone(metrics["comparison"])
         self.assertIn("durationDeltaMs", metrics["comparison"])
 
+    def test_metrics_compare_only_equivalent_check_sets(self) -> None:
+        history = self.repository / "history.jsonl"
+        first_summary = {
+            "profile": "onec-development",
+            "status": "pass",
+            "startedAtUtc": "2026-08-06T06:00:00Z",
+            "finishedAtUtc": "2026-08-06T06:00:01Z",
+        }
+        ONEC_TEST.record_run_metrics(
+            first_summary,
+            {"checks": [{"id": "git_diff_check", "status": "pass", "durationMs": 10}]},
+            self.repository / "first",
+            history,
+        )
+        second_summary = {
+            "profile": "onec-development",
+            "status": "pass",
+            "startedAtUtc": "2026-08-06T06:01:00Z",
+            "finishedAtUtc": "2026-08-06T06:01:02Z",
+        }
+        path = ONEC_TEST.record_run_metrics(
+            second_summary,
+            {"checks": [{"id": "bsl_syntax", "status": "pass", "durationMs": 20}]},
+            self.repository / "second",
+            history,
+        )
+
+        metrics = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIsNone(metrics["comparison"])
+
+    def test_metrics_compare_with_legacy_history_without_key(self) -> None:
+        history = self.repository / "history.jsonl"
+        history.write_text(
+            json.dumps(
+                {
+                    "profile": "onec-development",
+                    "status": "pass",
+                    "durationMs": 1000,
+                    "checkDurationsMs": {"git_diff_check": 100},
+                    "run": "legacy/run.json",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        summary = {
+            "profile": "onec-development",
+            "status": "pass",
+            "startedAtUtc": "2026-08-06T06:01:00Z",
+            "finishedAtUtc": "2026-08-06T06:01:01Z",
+        }
+        path = ONEC_TEST.record_run_metrics(
+            summary,
+            {"checks": [{"id": "git_diff_check", "status": "pass", "durationMs": 90}]},
+            self.repository / "current",
+            history,
+        )
+
+        metrics = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(metrics["comparison"]["previousRun"], "legacy/run.json")
+
+    def test_metrics_policy_marks_regression_as_test_failure(self) -> None:
+        history = self.repository / "history.jsonl"
+        first_summary = {
+            "profile": "onec-development",
+            "status": "pass",
+            "summary": "passed",
+            "startedAtUtc": "2026-08-06T06:00:00Z",
+            "finishedAtUtc": "2026-08-06T06:00:01Z",
+        }
+        checks = [{"id": "git_diff_check", "status": "pass", "durationMs": 100}]
+        ONEC_TEST.record_run_metrics(
+            first_summary,
+            {"checks": checks},
+            self.repository / "first",
+            history,
+        )
+        second_summary = {
+            "profile": "onec-development",
+            "status": "pass",
+            "summary": "passed",
+            "startedAtUtc": "2026-08-06T06:01:00Z",
+            "finishedAtUtc": "2026-08-06T06:01:02Z",
+        }
+        path = ONEC_TEST.record_run_metrics(
+            second_summary,
+            {"checks": [{**checks[0], "durationMs": 200}]},
+            self.repository / "second",
+            history,
+            {
+                "schemaVersion": 1,
+                "failOnRegression": True,
+                "thresholds": {
+                    "maxDurationIncreasePercent": 20,
+                    "maxCheckDurationIncreasePercent": 20,
+                    "minimumDurationIncreaseMs": 0,
+                },
+            },
+        )
+
+        metrics = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(second_summary["status"], "test_failure")
+        self.assertEqual(metrics["regressionStatus"], "regression")
+        self.assertEqual(len(metrics["regressions"]), 2)
+
     def test_run_command_reports_missing_adapter(self) -> None:
         code, result = self.run_pipeline({})
 

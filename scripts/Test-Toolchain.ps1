@@ -123,11 +123,13 @@ $DoctorSchemaPath = Join-Path $OnecTestSchemasPath 'doctor.schema.json'
 $ResultSchemaPath = Join-Path $OnecTestSchemasPath 'result.schema.json'
 $RunSchemaPath = Join-Path $OnecTestSchemasPath 'run.schema.json'
 $MetricsSchemaPath = Join-Path $OnecTestSchemasPath 'metrics.schema.json'
+$MetricsPolicySchemaPath = Join-Path $OnecTestSchemasPath 'metrics-policy.schema.json'
 $PlanExamplePath = Join-Path $OnecTestExamplesPath 'plan.json'
 $DoctorExamplePath = Join-Path $OnecTestExamplesPath 'doctor.json'
 $ResultExamplePath = Join-Path $OnecTestExamplesPath 'result.json'
 $RunExamplePath = Join-Path $OnecTestExamplesPath 'run.json'
 $MetricsExamplePath = Join-Path $OnecTestExamplesPath 'metrics.json'
+$MetricsPolicyExamplePath = Join-Path $OnecTestPath 'config\metrics-policy.example.json'
 
 $ContractFiles = @(
     $PlanSchemaPath,
@@ -135,11 +137,13 @@ $ContractFiles = @(
     $ResultSchemaPath,
     $RunSchemaPath,
     $MetricsSchemaPath,
+    $MetricsPolicySchemaPath,
     $PlanExamplePath,
     $DoctorExamplePath,
     $ResultExamplePath,
     $RunExamplePath,
-    $MetricsExamplePath
+    $MetricsExamplePath,
+    $MetricsPolicyExamplePath
 )
 
 foreach ($ContractFile in $ContractFiles) {
@@ -155,11 +159,13 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
         $ResultSchema = Read-JsonFile -Path $ResultSchemaPath
         $RunSchema = Read-JsonFile -Path $RunSchemaPath
         $MetricsSchema = Read-JsonFile -Path $MetricsSchemaPath
+        $MetricsPolicySchema = Read-JsonFile -Path $MetricsPolicySchemaPath
         $PlanExample = Read-JsonFile -Path $PlanExamplePath
         $DoctorExample = Read-JsonFile -Path $DoctorExamplePath
         $ResultExample = Read-JsonFile -Path $ResultExamplePath
         $RunExample = Read-JsonFile -Path $RunExamplePath
         $MetricsExample = Read-JsonFile -Path $MetricsExamplePath
+        $MetricsPolicyExample = Read-JsonFile -Path $MetricsPolicyExamplePath
 
         if ($PlanSchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
             $Failures.Add('Unexpected JSON Schema dialect in plan.schema.json')
@@ -181,11 +187,16 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             $Failures.Add('Unexpected JSON Schema dialect in metrics.schema.json')
         }
 
+        if ($MetricsPolicySchema.'$schema' -ne 'https://json-schema.org/draft/2020-12/schema') {
+            $Failures.Add('Unexpected JSON Schema dialect in metrics-policy.schema.json')
+        }
+
         if ($PlanSchema.properties.schemaVersion.const -ne 1 -or
             $DoctorSchema.properties.schemaVersion.const -ne 1 -or
             $ResultSchema.properties.schemaVersion.const -ne 1 -or
             $RunSchema.properties.schemaVersion.const -ne 1 -or
-            $MetricsSchema.properties.schemaVersion.const -ne 1) {
+            $MetricsSchema.properties.schemaVersion.const -ne 1 -or
+            $MetricsPolicySchema.properties.schemaVersion.const -ne 1) {
             $Failures.Add('onec-test schemaVersion must be 1')
         }
 
@@ -213,6 +224,11 @@ if ($ContractFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq
             -Value $MetricsExample `
             -Required @($MetricsSchema.required) `
             -Context 'examples/metrics.json'
+
+        Test-RequiredProperties `
+            -Value $MetricsPolicyExample `
+            -Required @($MetricsPolicySchema.required) `
+            -Context 'config/metrics-policy.example.json'
 
         if ($PlanExample.schemaVersion -ne $PlanSchema.properties.schemaVersion.const) {
             $Failures.Add('Schema version mismatch in examples/plan.json')
@@ -381,4 +397,4 @@ if ($Failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 5."
+Write-Host "Checks passed: profiles $($Profiles.Count), skills $($Skills.Count), onec-test contracts 6."

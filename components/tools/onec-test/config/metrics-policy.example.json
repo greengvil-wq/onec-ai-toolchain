@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "failOnRegression": true,
+  "thresholds": {
+    "maxDurationIncreasePercent": 25,
+    "maxCheckDurationIncreasePercent": 40,
+    "minimumDurationIncreaseMs": 5000
+  }
+}

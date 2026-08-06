@@ -1555,11 +1555,18 @@ def parse_utc(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def metrics_comparison_key(profile: str, check_ids: Sequence[str]) -> str:
+    return hashlib.sha256(
+        (profile + "\n" + "\n".join(sorted(check_ids))).encode("utf-8")
+    ).hexdigest()
+
+
 def record_run_metrics(
     summary: dict[str, Any],
     result: dict[str, Any] | None,
     output: Path,
     history_path: Path,
+    metrics_policy: dict[str, Any] | None = None,
 ) -> Path:
     duration_ms = max(
         0,
@@ -1572,16 +1579,27 @@ def record_run_metrics(
         ),
     )
     checks = result.get("checks", []) if result else []
+    check_ids = sorted(item["id"] for item in checks)
+    comparison_key = metrics_comparison_key(summary["profile"], check_ids)
     previous = None
     if history_path.is_file():
         for line in history_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             candidate = json.loads(line)
-            if candidate.get("profile") == summary["profile"]:
+            candidate_key = candidate.get("comparisonKey") or metrics_comparison_key(
+                str(candidate.get("profile", "")),
+                list(candidate.get("checkDurationsMs", {}).keys()),
+            )
+            if (
+                candidate.get("profile") == summary["profile"]
+                and candidate_key == comparison_key
+                and candidate.get("status") == "pass"
+            ):
                 previous = candidate
 
     comparison = None
+    regressions: list[dict[str, Any]] = []
     if previous is not None:
         previous_duration = int(previous["durationMs"])
         delta = duration_ms - previous_duration
@@ -1594,12 +1612,75 @@ def record_run_metrics(
                 if previous_duration
                 else None
             ),
+            "checkDurationChangesPercent": {},
         }
+        previous_checks = previous.get("checkDurationsMs", {})
+        for item in checks:
+            check_id = item["id"]
+            current_check_duration = int(item.get("durationMs", 0))
+            previous_check_duration = int(previous_checks.get(check_id, 0))
+            comparison["checkDurationChangesPercent"][check_id] = (
+                round(
+                    (current_check_duration - previous_check_duration)
+                    * 100
+                    / previous_check_duration,
+                    1,
+                )
+                if previous_check_duration
+                else None
+            )
+
+        thresholds = (metrics_policy or {}).get("thresholds", {})
+        minimum_delta = int(thresholds.get("minimumDurationIncreaseMs", 0))
+        maximum_total = thresholds.get("maxDurationIncreasePercent")
+        if (
+            maximum_total is not None
+            and comparison["durationChangePercent"] is not None
+            and comparison["durationChangePercent"] > float(maximum_total)
+            and delta >= minimum_delta
+        ):
+            regressions.append(
+                {
+                    "scope": "run",
+                    "actualIncreasePercent": comparison["durationChangePercent"],
+                    "thresholdPercent": float(maximum_total),
+                    "durationDeltaMs": delta,
+                }
+            )
+        maximum_check = thresholds.get("maxCheckDurationIncreasePercent")
+        if maximum_check is not None:
+            for check_id, change_percent in comparison[
+                "checkDurationChangesPercent"
+            ].items():
+                check_delta = int(
+                    metrics_check_duration(checks, check_id)
+                    - int(previous_checks.get(check_id, 0))
+                )
+                if (
+                    change_percent is not None
+                    and change_percent > float(maximum_check)
+                    and check_delta >= minimum_delta
+                ):
+                    regressions.append(
+                        {
+                            "scope": check_id,
+                            "actualIncreasePercent": change_percent,
+                            "thresholdPercent": float(maximum_check),
+                            "durationDeltaMs": check_delta,
+                        }
+                    )
+
+    if regressions and (metrics_policy or {}).get("failOnRegression") is True:
+        summary["status"] = "test_failure"
+        summary["summary"] += (
+            f" Performance regressions detected: {len(regressions)}."
+        )
 
     metrics = {
         "schemaVersion": 1,
         "profile": summary["profile"],
         "status": summary["status"],
+        "comparisonKey": comparison_key,
         "recordedAtUtc": summary["finishedAtUtc"],
         "durationMs": duration_ms,
         "checkCount": len(checks),
@@ -1614,6 +1695,8 @@ def record_run_metrics(
             item["id"]: int(item.get("durationMs", 0)) for item in checks
         },
         "comparison": comparison,
+        "regressionStatus": "regression" if regressions else "pass",
+        "regressions": regressions,
         "run": (output / "run.json").as_posix(),
     }
     output.mkdir(parents=True, exist_ok=True)
@@ -1628,6 +1711,37 @@ def record_run_metrics(
     return metrics_path
 
 
+def metrics_check_duration(checks: Sequence[dict[str, Any]], check_id: str) -> int:
+    return next(
+        (int(item.get("durationMs", 0)) for item in checks if item["id"] == check_id),
+        0,
+    )
+
+
+def load_metrics_policy(path: str | None) -> dict[str, Any]:
+    if path is None:
+        return {"schemaVersion": 1, "failOnRegression": False, "thresholds": {}}
+    policy = read_json(Path(path).resolve())
+    if policy.get("schemaVersion") != 1:
+        raise InputError("metrics policy schemaVersion must be 1")
+    if not isinstance(policy.get("failOnRegression", False), bool):
+        raise InputError("metrics policy failOnRegression must be boolean")
+    thresholds = policy.get("thresholds", {})
+    if not isinstance(thresholds, dict):
+        raise InputError("metrics policy thresholds must be an object")
+    for name in (
+        "maxDurationIncreasePercent",
+        "maxCheckDurationIncreasePercent",
+        "minimumDurationIncreaseMs",
+    ):
+        value = thresholds.get(name)
+        if value is not None and (
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
+        ):
+            raise InputError(f"metrics policy {name} must be non-negative")
+    return policy
+
+
 def run_command(args: argparse.Namespace) -> int:
     started = utc_now()
     repository = Path(args.repository).resolve()
@@ -1635,6 +1749,7 @@ def run_command(args: argparse.Namespace) -> int:
     history = Path(
         getattr(args, "history", None) or output.parent / "history.jsonl"
     ).resolve()
+    metrics_policy = load_metrics_policy(getattr(args, "metrics_policy", None))
     policy = read_json(Path(args.policy).resolve())
     advisor = load_advisor(
         Path(args.advisor_file).resolve() if args.advisor_file else None
@@ -1659,7 +1774,9 @@ def run_command(args: argparse.Namespace) -> int:
             "doctor": doctor_json.as_posix(),
             "result": None,
         }
-        metrics_path = record_run_metrics(summary, None, output, history)
+        metrics_path = record_run_metrics(
+            summary, None, output, history, metrics_policy
+        )
         summary["metrics"] = metrics_path.as_posix()
         json_path, markdown_path = write_run_summary(summary, output)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -1721,13 +1838,15 @@ def run_command(args: argparse.Namespace) -> int:
         "doctor": doctor_json.as_posix(),
         "result": result_json.as_posix(),
     }
-    metrics_path = record_run_metrics(summary, result, output, history)
+    metrics_path = record_run_metrics(
+        summary, result, output, history, metrics_policy
+    )
     summary["metrics"] = metrics_path.as_posix()
     json_path, markdown_path = write_run_summary(summary, output)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"Run JSON: {json_path}")
     print(f"Run Markdown: {markdown_path}")
-    return EXIT_SUCCESS if result["status"] == "pass" else 1
+    return EXIT_SUCCESS if summary["status"] == "pass" else 1
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -1800,6 +1919,11 @@ def create_parser() -> argparse.ArgumentParser:
         "--history",
         default=None,
         help="Optional JSON Lines history; defaults to the output parent directory.",
+    )
+    run_parser.add_argument(
+        "--metrics-policy",
+        default=None,
+        help="Optional thresholds for automated performance regression detection.",
     )
     run_parser.set_defaults(handler=run_command)
     return parser

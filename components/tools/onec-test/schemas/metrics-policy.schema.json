@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://greengvil-wq.github.io/onec-ai-toolchain/schemas/onec-test-metrics-policy.schema.json",
+  "title": "onec-test metrics regression policy",
+  "type": "object",
+  "required": ["schemaVersion", "failOnRegression", "thresholds"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "failOnRegression": { "type": "boolean" },
+    "thresholds": {
+      "type": "object",
+      "properties": {
+        "maxDurationIncreasePercent": { "type": "number", "minimum": 0 },
+        "maxCheckDurationIncreasePercent": { "type": "number", "minimum": 0 },
+        "minimumDurationIncreaseMs": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

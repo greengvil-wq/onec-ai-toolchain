@@ -7,6 +7,7 @@
     "schemaVersion",
     "profile",
     "status",
+    "comparisonKey",
     "recordedAtUtc",
     "durationMs",
     "checkCount",
@@ -15,12 +16,15 @@
     "reusedCheckCount",
     "checkDurationsMs",
     "comparison",
+    "regressionStatus",
+    "regressions",
     "run"
   ],
   "properties": {
     "schemaVersion": { "const": 1 },
     "profile": { "type": "string", "minLength": 1 },
     "status": { "type": "string", "minLength": 1 },
+    "comparisonKey": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "recordedAtUtc": { "type": "string", "format": "date-time" },
     "durationMs": { "type": "integer", "minimum": 0 },
     "checkCount": { "type": "integer", "minimum": 0 },
@@ -33,6 +37,19 @@
     },
     "comparison": {
       "type": ["object", "null"]
+    },
+    "regressionStatus": { "enum": ["pass", "regression"] },
+    "regressions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "scope",
+          "actualIncreasePercent",
+          "thresholdPercent",
+          "durationDeltaMs"
+        ]
+      }
     },
     "run": { "type": "string", "minLength": 1 }
   },
