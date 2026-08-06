@@ -6,7 +6,13 @@
       "purpose": "tool-development",
       "connection": "<local connection string>",
       "allowedOperations": ["query-read", "code-read"],
-      "productionMarker": false
+      "productionMarker": false,
+      "maxRows": 100,
+      "mcp": {
+        "endpoint": "http://127.0.0.1:6004/mcp",
+        "tokenEnvironment": "ONEC_SANDBOX_TOOL_DEV_TOKEN",
+        "timeoutSeconds": 60
+      }
     },
     {
       "id": "application-copy",
@@ -14,7 +20,13 @@
       "connection": "<local connection string>",
       "allowedOperations": ["query-read", "code-read", "code-write", "migration"],
       "productionMarker": false,
-      "backupRequiredFor": ["migration"]
+      "backupRequiredFor": ["migration"],
+      "maxRows": 100,
+      "mcp": {
+        "endpoint": "https://isolated-copy.example.invalid/mcp",
+        "tokenEnvironment": "ONEC_SANDBOX_APPLICATION_COPY_TOKEN",
+        "timeoutSeconds": 60
+      }
     }
   ]
 }
