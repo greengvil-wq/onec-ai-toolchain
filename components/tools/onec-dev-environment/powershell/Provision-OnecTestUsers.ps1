@@ -14,6 +14,10 @@ function Resolve-RequiredFile([string]$Path, [string]$Label) {
     return (Resolve-Path -LiteralPath $Path).Path
 }
 
+function ConvertTo-ProcessArgument([string]$Value) {
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
 function Protect-SecretFile([string]$Path) {
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     $security = [System.Security.AccessControl.FileSecurity]::new()
@@ -77,14 +81,14 @@ $null = New-Item -ItemType Directory -Path $runtimeDirectory -Force
 $processorPath = Join-Path $runtimeDirectory 'ProvisionTestUsers.epf'
 $buildLog = Join-Path $ArtifactsDirectory 'build-provision-test-users.log'
 
-$buildArgs = @(
+$buildParts = @(
     'DESIGNER',
-    '/LoadExternalDataProcessorOrReportFromFiles', $sourceRoot, $processorPath,
-    '/Out', $buildLog,
+    '/LoadExternalDataProcessorOrReportFromFiles', (ConvertTo-ProcessArgument $sourceRoot), (ConvertTo-ProcessArgument $processorPath),
+    '/Out', (ConvertTo-ProcessArgument $buildLog),
     '-NoTruncate',
     '/DisableStartupDialogs'
 )
-$build = Start-Process -FilePath $onecExecutable -ArgumentList $buildArgs -Wait -PassThru
+$build = Start-Process -FilePath $onecExecutable -ArgumentList ($buildParts -join ' ') -Wait -PassThru
 if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $processorPath -PathType Leaf)) {
     throw "ProvisionTestUsers build failed with exit code $($build.ExitCode). See $buildLog"
 }
@@ -104,17 +108,17 @@ $plainAdministratorPassword = $administratorCredential.GetNetworkCredential().Pa
 $process = $null
 try {
     $runLog = Join-Path $ArtifactsDirectory 'provision-test-users.log'
-    $runArgs = @('ENTERPRISE', '/F', $targetPath, '/N', $administratorCredential.UserName)
-    if ($plainAdministratorPassword) { $runArgs += @('/P', $plainAdministratorPassword) }
-    $runArgs += @(
-        '/Execute', $processorPath,
-        '/C', $secretPath,
-        '/Out', $runLog,
+    $runParts = @('ENTERPRISE', '/F', (ConvertTo-ProcessArgument $targetPath), '/N', (ConvertTo-ProcessArgument $administratorCredential.UserName))
+    if ($plainAdministratorPassword) { $runParts += @('/P', (ConvertTo-ProcessArgument $plainAdministratorPassword)) }
+    $runParts += @(
+        '/Execute', (ConvertTo-ProcessArgument $processorPath),
+        '/C', (ConvertTo-ProcessArgument $secretPath),
+        '/Out', (ConvertTo-ProcessArgument $runLog),
         '-NoTruncate',
         '/DisableStartupDialogs',
         '/DisableStartupMessages'
     )
-    $process = Start-Process -FilePath $onecExecutable -ArgumentList $runArgs -PassThru
+    $process = Start-Process -FilePath $onecExecutable -ArgumentList ($runParts -join ' ') -PassThru
     $deadline = (Get-Date).AddMinutes(5)
     while (-not (Test-Path -LiteralPath $resultPath -PathType Leaf) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 500

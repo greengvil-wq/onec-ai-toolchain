@@ -54,6 +54,10 @@ foreach ($testUser in @($profile.testUsers)) {
     $testUserCredential = $null
 }
 
+function ConvertTo-ProcessArgument([string]$Value) {
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
 $sourceDump = Resolve-RequiredFile ([string]$profile.sourceDump) 'Source DT'
 $onecExecutable = Resolve-RequiredFile ([string]$profile.onecExecutable) '1C executable'
 $credentialFile = Resolve-RequiredFile ([string]$profile.administratorCredentialFile) 'Administrator credential'
@@ -109,8 +113,15 @@ $planPath = Join-Path $artifacts 'deployment-plan.json'
 
 $null = New-Item -ItemType Directory -Path $targetPath
 $restoreLog = Join-Path $artifacts 'restore.log'
-$restoreArgs = @('DESIGNER', '/F', $targetPath, '/RestoreIB', $sourceDump, '/Out', $restoreLog, '-NoTruncate')
-$restore = Start-Process -FilePath $onecExecutable -ArgumentList $restoreArgs -Wait -PassThru
+$restoreArguments = @(
+    'DESIGNER',
+    '/F', (ConvertTo-ProcessArgument $targetPath),
+    '/RestoreIB', (ConvertTo-ProcessArgument $sourceDump),
+    '/Out', (ConvertTo-ProcessArgument $restoreLog),
+    '-NoTruncate',
+    '/DisableStartupDialogs'
+) -join ' '
+$restore = Start-Process -FilePath $onecExecutable -ArgumentList $restoreArguments -Wait -PassThru
 if ($restore.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $targetPath '1Cv8.1CD'))) {
     throw "1C restore failed with exit code $($restore.ExitCode). See $restoreLog"
 }
@@ -118,10 +129,16 @@ if ($restore.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $targetP
 $plainPassword = $credential.GetNetworkCredential().Password
 try {
     $verifyLog = Join-Path $artifacts 'verify-administrator.log'
-    $verifyArgs = @('DESIGNER', '/F', $targetPath, '/N', $credential.UserName)
-    if ($plainPassword) { $verifyArgs += @('/P', $plainPassword) }
-    $verifyArgs += @('/Out', $verifyLog, '-NoTruncate', '/DumpConfigToFiles', (Join-Path $artifacts 'configuration-info'), '-ConfigDumpInfoOnly')
-    $verify = Start-Process -FilePath $onecExecutable -ArgumentList $verifyArgs -Wait -PassThru
+    $verifyParts = @('DESIGNER', '/F', (ConvertTo-ProcessArgument $targetPath), '/N', (ConvertTo-ProcessArgument $credential.UserName))
+    if ($plainPassword) { $verifyParts += @('/P', (ConvertTo-ProcessArgument $plainPassword)) }
+    $verifyParts += @(
+        '/Out', (ConvertTo-ProcessArgument $verifyLog),
+        '-NoTruncate',
+        '/DisableStartupDialogs',
+        '/DumpConfigToFiles', (ConvertTo-ProcessArgument (Join-Path $artifacts 'configuration-info')),
+        '-ConfigDumpInfoOnly'
+    )
+    $verify = Start-Process -FilePath $onecExecutable -ArgumentList ($verifyParts -join ' ') -Wait -PassThru
     if ($verify.ExitCode -ne 0) { throw "Administrator verification failed. See $verifyLog" }
 }
 finally {

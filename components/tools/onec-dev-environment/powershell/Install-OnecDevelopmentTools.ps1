@@ -14,6 +14,10 @@ function Resolve-RequiredFile([string]$Path, [string]$Label) {
     return (Resolve-Path -LiteralPath $Path).Path
 }
 
+function ConvertTo-ProcessArgument([string]$Value) {
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
 function Get-VerifiedTool([object]$Profile, [string]$Id) {
     $item = @($Profile.toolArtifacts | Where-Object id -eq $Id)
     if ($item.Count -ne 1) { throw "Exactly one $Id artifact is required" }
@@ -50,15 +54,27 @@ Copy-Item -LiteralPath $mcpToolkit.path -Destination $mcpRuntimePath -Force
 $plainPassword = $credential.GetNetworkCredential().Password
 try {
     $loadLog = Join-Path $ArtifactsDirectory 'install-yaxunit.log'
-    $common = @('DESIGNER', '/F', $targetPath, '/N', $credential.UserName)
-    if ($plainPassword) { $common += @('/P', $plainPassword) }
-    $loadArgs = $common + @('/LoadCfg', $yaxunit.path, '-Extension', 'YAXUNIT', '/Out', $loadLog, '-NoTruncate')
-    $load = Start-Process -FilePath $onecExecutable -ArgumentList $loadArgs -Wait -PassThru
+    $common = @('DESIGNER', '/F', (ConvertTo-ProcessArgument $targetPath), '/N', (ConvertTo-ProcessArgument $credential.UserName))
+    if ($plainPassword) { $common += @('/P', (ConvertTo-ProcessArgument $plainPassword)) }
+    $loadParts = $common + @(
+        '/LoadCfg', (ConvertTo-ProcessArgument $yaxunit.path),
+        '-Extension', 'YAXUNIT',
+        '/Out', (ConvertTo-ProcessArgument $loadLog),
+        '-NoTruncate',
+        '/DisableStartupDialogs'
+    )
+    $load = Start-Process -FilePath $onecExecutable -ArgumentList ($loadParts -join ' ') -Wait -PassThru
     if ($load.ExitCode -ne 0) { throw "YAxUnit load failed. See $loadLog" }
 
     $updateLog = Join-Path $ArtifactsDirectory 'update-yaxunit.log'
-    $updateArgs = $common + @('/UpdateDBCfg', '-Extension', 'YAXUNIT', '/Out', $updateLog, '-NoTruncate')
-    $update = Start-Process -FilePath $onecExecutable -ArgumentList $updateArgs -Wait -PassThru
+    $updateParts = $common + @(
+        '/UpdateDBCfg',
+        '-Extension', 'YAXUNIT',
+        '/Out', (ConvertTo-ProcessArgument $updateLog),
+        '-NoTruncate',
+        '/DisableStartupDialogs'
+    )
+    $update = Start-Process -FilePath $onecExecutable -ArgumentList ($updateParts -join ' ') -Wait -PassThru
     if ($update.ExitCode -ne 0) { throw "YAxUnit database update failed. See $updateLog" }
 }
 finally {
