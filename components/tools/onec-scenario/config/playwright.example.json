@@ -14,8 +14,17 @@
     }
   },
   "elements": {
-    "login.username": {"by": "label", "value": "Пользователь"},
-    "login.password": {"by": "label", "value": "Пароль"},
-    "login.submit": {"by": "role", "value": "button", "name": "Войти"}
+    "login.username": {"by": "placeholder", "value": "Пользователь"},
+    "login.password": {"by": "placeholder", "value": "Пароль"},
+    "login.submit": {"by": "role", "value": "button", "name": "Войти"},
+    "application.ready": {"by": "text", "value": "Главное", "exact": false}
+  },
+  "clusterSessionCleanup": {
+    "enabled": false,
+    "rasExecutableEnv": "ONEC_SCENARIO_RAS_PATH",
+    "racExecutableEnv": "ONEC_SCENARIO_RAC_PATH",
+    "agentEndpoint": "localhost:1540",
+    "adminEndpoint": "localhost:1545",
+    "infobase": "example"
   }
 }

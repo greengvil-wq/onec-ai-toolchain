@@ -17,8 +17,9 @@
     },
     {
       "actor": "initiator",
-      "action": "text.assert_visible",
-      "params": {"text": "Главное", "exact": true},
+      "action": "element.assert_visible",
+      "params": {"element": "application.ready"},
+      "timeoutSeconds": 120,
       "emit": "session_ready"
     }
   ]

@@ -34,6 +34,7 @@
               "session.login",
               "element.click",
               "element.fill",
+              "element.assert_visible",
               "element.assert_text",
               "text.assert_visible",
               "page.assert_url"

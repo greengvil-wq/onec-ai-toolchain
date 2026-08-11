@@ -38,11 +38,24 @@
         "required": ["by", "value"],
         "additionalProperties": false,
         "properties": {
-          "by": {"enum": ["role", "label", "text", "title", "testId", "css"]},
+          "by": {"enum": ["role", "label", "placeholder", "text", "title", "testId", "css"]},
           "value": {"type": "string", "minLength": 1},
           "name": {"type": "string", "minLength": 1},
           "exact": {"type": "boolean"}
         }
+      }
+    },
+    "clusterSessionCleanup": {
+      "type": "object",
+      "required": ["enabled", "rasExecutableEnv", "racExecutableEnv", "agentEndpoint", "adminEndpoint", "infobase"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "rasExecutableEnv": {"type": "string", "minLength": 1},
+        "racExecutableEnv": {"type": "string", "minLength": 1},
+        "agentEndpoint": {"type": "string", "minLength": 1},
+        "adminEndpoint": {"type": "string", "minLength": 1},
+        "infobase": {"type": "string", "minLength": 1}
       }
     }
   }

@@ -11,3 +11,4 @@ __pycache__/
 *.py[cod]
 config/onec-sandbox.local.json
 config/onec-development-base.local.json
+config/onec-scenario*.local.json

@@ -31,6 +31,13 @@ def valid_scenario():
 
 
 class ScenarioContractTests(unittest.TestCase):
+    def test_rac_blocks_are_parsed(self):
+        blocks = MODULE.parse_rac_blocks(
+            "session : first\nuser-name : User A\n\nsession : second\n"
+        )
+        self.assertEqual(blocks[0]["user-name"], "User A")
+        self.assertEqual(blocks[1]["session"], "second")
+
     def test_valid_scenario_returns_compact_summary(self):
         summary = MODULE.validate_scenario(valid_scenario())
         self.assertEqual(summary["actors"], 1)

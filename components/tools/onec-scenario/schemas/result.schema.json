@@ -3,7 +3,7 @@
   "$id": "https://example.local/onec-ai-toolchain/onec-scenario/result.schema.json",
   "title": "1C scenario execution result",
   "type": "object",
-  "required": ["schemaVersion", "scenarioId", "correlationId", "runner", "status", "startedAtUtc", "finishedAtUtc", "durationMs", "steps", "events", "artifacts"],
+  "required": ["schemaVersion", "scenarioId", "correlationId", "runner", "status", "startedAtUtc", "finishedAtUtc", "durationMs", "steps", "events", "artifacts", "sessionCleanup"],
   "additionalProperties": false,
   "properties": {
     "schemaVersion": {"const": 1},
@@ -17,6 +17,7 @@
     "steps": {"type": "array", "items": {"type": "object"}},
     "events": {"type": "array", "items": {"type": "string"}},
     "artifacts": {"type": "object"},
+    "sessionCleanup": {"type": "object"},
     "failure": {"type": "object"}
   }
 }

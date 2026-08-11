@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -21,6 +22,7 @@ SUPPORTED_ACTIONS = {
     "session.login",
     "element.click",
     "element.fill",
+    "element.assert_visible",
     "element.assert_text",
     "text.assert_visible",
     "page.assert_url",
@@ -160,6 +162,184 @@ def validate_config(value: dict[str, Any], scenario: dict[str, Any]) -> None:
     for required_element in ("login.username", "login.password", "login.submit"):
         if actors_requiring_login and required_element not in elements:
             raise ContractError(f"runner config is missing element '{required_element}'")
+    cleanup = value.get("clusterSessionCleanup")
+    if cleanup is not None:
+        if not isinstance(cleanup, dict):
+            raise ContractError("clusterSessionCleanup must be an object")
+        if cleanup.get("enabled") is True:
+            for field in (
+                "rasExecutableEnv",
+                "racExecutableEnv",
+                "agentEndpoint",
+                "adminEndpoint",
+                "infobase",
+            ):
+                require_string(cleanup.get(field), f"clusterSessionCleanup.{field}")
+
+
+def parse_rac_blocks(text: str) -> list[dict[str, str]]:
+    blocks: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for line in text.splitlines() + [""]:
+        if not line.strip():
+            if current:
+                blocks.append(current)
+                current = {}
+            continue
+        if ":" in line:
+            key, value = line.split(":", 1)
+            current[key.strip()] = value.strip().strip("'").strip('"')
+    return blocks
+
+
+class ClusterSessionCleaner:
+    def __init__(self, config: dict[str, Any], scenario: dict[str, Any]) -> None:
+        self.config = config
+        self.scenario = scenario
+        self.process: subprocess.Popen[bytes] | None = None
+        self.cluster = ""
+        self.infobase = ""
+        self.before: set[str] = set()
+        self.actor_users = {
+            os.environ.get(config["actors"][actor]["usernameEnv"], "")
+            for actor in scenario["actors"]
+            if actor in config.get("actors", {})
+        }
+        self.actor_users.discard("")
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return self.config["clusterSessionCleanup"]
+
+    def executable(self, field: str) -> str:
+        env_name = self.settings[field]
+        value = os.environ.get(env_name)
+        if not value or not Path(value).is_file():
+            raise TestFailure(f"{field} environment variable does not reference a file")
+        return value
+
+    def run_rac(self, arguments: list[str]) -> str:
+        completed = subprocess.run(
+            [self.executable("racExecutableEnv"), *arguments],
+            capture_output=True,
+            timeout=30,
+        )
+        encoding = "utf-8"
+        stdout = completed.stdout.decode(encoding, errors="replace")
+        stderr = completed.stderr.decode(encoding, errors="replace")
+        if completed.returncode != 0:
+            raise TestFailure(f"rac failed with exit code {completed.returncode}: {stderr.strip()}")
+        return stdout
+
+    def sessions(self) -> list[dict[str, str]]:
+        return parse_rac_blocks(
+            self.run_rac(
+                [
+                    "session",
+                    "list",
+                    f"--cluster={self.cluster}",
+                    self.settings["adminEndpoint"],
+                ]
+            )
+        )
+
+    def start(self) -> None:
+        admin_endpoint = self.settings["adminEndpoint"]
+        if ":" not in admin_endpoint:
+            raise TestFailure("adminEndpoint must include a port")
+        admin_port = admin_endpoint.rsplit(":", 1)[1]
+        self.process = subprocess.Popen(
+            [
+                self.executable("rasExecutableEnv"),
+                "cluster",
+                f"--port={admin_port}",
+                self.settings["agentEndpoint"],
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        cluster_blocks: list[dict[str, str]] = []
+        for _ in range(20):
+            if self.process.poll() is not None:
+                break
+            try:
+                cluster_blocks = parse_rac_blocks(
+                    self.run_rac(["cluster", "list", admin_endpoint])
+                )
+                if cluster_blocks:
+                    break
+            except (TestFailure, subprocess.TimeoutExpired):
+                pass
+            time.sleep(0.25)
+        if len(cluster_blocks) != 1 or not cluster_blocks[0].get("cluster"):
+            raise TestFailure("Unable to resolve exactly one 1C cluster")
+        self.cluster = cluster_blocks[0]["cluster"]
+        infobases = parse_rac_blocks(
+            self.run_rac(
+                [
+                    "infobase",
+                    "summary",
+                    "list",
+                    f"--cluster={self.cluster}",
+                    admin_endpoint,
+                ]
+            )
+        )
+        matches = [item for item in infobases if item.get("name") == self.settings["infobase"]]
+        if len(matches) != 1:
+            raise TestFailure("Unable to resolve exactly one target infobase")
+        self.infobase = matches[0]["infobase"]
+        self.before = {item.get("session", "") for item in self.sessions()}
+
+    def cleanup(self) -> dict[str, Any]:
+        terminated: list[str] = []
+        preserved: list[str] = []
+        ignored: list[str] = []
+        try:
+            for session in self.sessions():
+                session_id = session.get("session", "")
+                is_new = session_id and session_id not in self.before
+                is_target_web_session = (
+                    is_new
+                    and session.get("infobase") == self.infobase
+                    and session.get("app-id") == "WebClient"
+                )
+                belongs_to_run = (
+                    is_target_web_session
+                    and session.get("user-name") in self.actor_users
+                )
+                if belongs_to_run:
+                    self.run_rac(
+                        [
+                            "session",
+                            "terminate",
+                            f"--cluster={self.cluster}",
+                            f"--session={session_id}",
+                            self.settings["adminEndpoint"],
+                        ]
+                    )
+                    terminated.append(session_id)
+                elif is_target_web_session:
+                    preserved.append(session_id)
+                elif is_new:
+                    ignored.append(session_id)
+            return {
+                "status": "pass" if not preserved else "warn",
+                "terminatedSessions": terminated,
+                "preservedNewSessions": preserved,
+                "ignoredNewSessions": ignored,
+            }
+        finally:
+            self.stop()
+
+    def stop(self) -> None:
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=10)
 
 
 class PlaywrightRunner:
@@ -246,6 +426,8 @@ class PlaywrightRunner:
             return page.get_by_role(value, name=name, exact=exact)
         if kind == "label":
             return page.get_by_label(value, exact=exact)
+        if kind == "placeholder":
+            return page.get_by_placeholder(value, exact=exact)
         if kind == "text":
             return page.get_by_text(value, exact=exact)
         if kind == "title":
@@ -285,12 +467,25 @@ class PlaywrightRunner:
             self.locator(page, params["element"]).click()
         elif action == "element.fill":
             self.locator(page, params["element"]).fill(str(params["value"]))
+        elif action == "element.assert_visible":
+            try:
+                self.locator(page, params["element"]).wait_for(state="visible")
+            except Exception as error:
+                raise ProductFailure(
+                    f"Element is not visible: {params['element']}"
+                ) from error
         elif action == "element.assert_text":
             actual = self.locator(page, params["element"]).inner_text()
             expected = require_string(params.get("equals"), "params.equals")
             if actual.strip() != expected:
                 raise ProductFailure(f"Expected text '{expected}', got '{actual.strip()}'")
         elif action == "text.assert_visible":
+            try:
+                page.get_by_text(
+                    params["text"], exact=bool(params.get("exact", True))
+                ).wait_for(state="visible")
+            except Exception as error:
+                raise ProductFailure(f"Text is not visible: {params['text']}") from error
             if not page.get_by_text(params["text"], exact=bool(params.get("exact", True))).is_visible():
                 raise ProductFailure(f"Text is not visible: {params['text']}")
         elif action == "page.assert_url":
@@ -404,9 +599,37 @@ def command_run(args: argparse.Namespace) -> int:
     correlation_id = args.correlation_id or f"SCN-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", correlation_id):
         raise ContractError("correlation ID contains unsupported characters")
+    cleaner: ClusterSessionCleaner | None = None
+    cleanup_result: dict[str, Any] = {"status": "not_configured"}
     try:
+        cleanup_config = config.get("clusterSessionCleanup", {})
+        if isinstance(cleanup_config, dict) and cleanup_config.get("enabled") is True:
+            cleaner = ClusterSessionCleaner(config, scenario)
+            cleaner.start()
         result = PlaywrightRunner(scenario, config, output, correlation_id).run()
+        if cleaner is not None:
+            cleanup_result = cleaner.cleanup()
+            cleaner = None
+            if cleanup_result["status"] != "pass" and result["status"] == "pass":
+                result["status"] = "infra_failure"
+                result["failure"] = {
+                    "step": 0,
+                    "type": "infra_failure",
+                    "message": "New target WebClient sessions could not be safely identified for cleanup",
+                }
     except Exception as error:
+        if cleaner is not None:
+            try:
+                cleanup_result = cleaner.cleanup()
+            except Exception as cleanup_error:
+                cleanup_result = {
+                    "status": "fail",
+                    "terminatedSessions": [],
+                    "preservedNewSessions": [],
+                    "ignoredNewSessions": [],
+                    "message": str(cleanup_error),
+                }
+            cleaner = None
         result = {
             "schemaVersion": SCHEMA_VERSION,
             "scenarioId": scenario["id"],
@@ -421,6 +644,10 @@ def command_run(args: argparse.Namespace) -> int:
             "artifacts": {},
             "failure": {"step": 0, "type": "infra_failure", "message": str(error)},
         }
+    finally:
+        if cleaner is not None:
+            cleaner.stop()
+    result["sessionCleanup"] = cleanup_result
     write_json(output / "result.json", result)
     print(json.dumps({"status": result["status"], "result": str(output / "result.json")}, ensure_ascii=False))
     return 0 if result["status"] == "pass" else 6
