@@ -9,6 +9,9 @@
   "onecExecutable": "C:/Program Files/1cv8/8.3.27.1989/bin/1cv8.exe",
   "administratorCredentialFile": "C:/secure/project-admin.credential.xml",
   "artifactsDirectory": "artifacts/deployment/project-development",
+  "isolation": {
+    "disableScheduledJobs": true
+  },
   "toolArtifacts": [
     {
       "id": "yaxunit",

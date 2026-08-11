@@ -30,6 +30,9 @@ $profile = Get-Content -LiteralPath $resolvedProfile -Raw -Encoding UTF8 | Conve
 if ($profile.schemaVersion -ne 1) { throw 'Unsupported deployment profile schemaVersion' }
 if (-not $profile.databaseId) { throw 'databaseId is required' }
 if ($profile.target.type -ne 'File') { throw 'Version 1 supports File targets only' }
+if (-not $profile.isolation -or $profile.isolation.disableScheduledJobs -ne $true) {
+    throw 'isolation.disableScheduledJobs must be true for a development copy'
+}
 if ($profile.PSObject.Properties.Name -contains 'password') {
     throw 'Plain-text password fields are prohibited in deployment profiles'
 }
@@ -88,6 +91,7 @@ $plan = [ordered]@{
     administrator = $credential.UserName
     toolArtifacts = $verifiedTools
     testUsers = @($profile.testUsers)
+    isolation = [ordered]@{ disableScheduledJobs = $true }
     stages = @('validate', 'restore', 'verify-administrator', 'tools', 'users')
 }
 

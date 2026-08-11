@@ -172,6 +172,7 @@ try {
     $runParts = @('ENTERPRISE', '/F', (ConvertTo-ProcessArgument $targetPath), '/N', (ConvertTo-ProcessArgument $administratorCredential.UserName))
     if ($plainAdministratorPassword) { $runParts += @('/P', (ConvertTo-ProcessArgument $plainAdministratorPassword)) }
     $runParts += @(
+        '/AllowExecuteScheduledJobs', '-Off',
         '/Execute', (ConvertTo-ProcessArgument $processorPath),
         '/C', (ConvertTo-ProcessArgument $secretPath),
         '/Out', (ConvertTo-ProcessArgument $runLog),

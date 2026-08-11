@@ -484,8 +484,11 @@ if (Test-Path -LiteralPath $OnecDevEnvironmentExample -PathType Leaf) {
     try {
         $DeploymentExample = Read-JsonFile -Path $OnecDevEnvironmentExample
         Test-RequiredProperties -Value $DeploymentExample `
-            -Required @('schemaVersion', 'databaseId', 'sourceDump', 'target', 'onecExecutable', 'administratorCredentialFile', 'testUsers', 'adapters') `
+            -Required @('schemaVersion', 'databaseId', 'sourceDump', 'target', 'onecExecutable', 'administratorCredentialFile', 'isolation', 'testUsers', 'adapters') `
             -Context 'onec-dev-environment example'
+        if ($DeploymentExample.isolation.disableScheduledJobs -ne $true) {
+            $Failures.Add('onec-dev-environment example must disable scheduled jobs')
+        }
         if ($DeploymentExample.PSObject.Properties.Name -contains 'password') {
             $Failures.Add('onec-dev-environment example must not contain a password field')
         }
