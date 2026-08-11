@@ -90,6 +90,67 @@ class ScenarioContractTests(unittest.TestCase):
             MODULE.ClusterSessionCleaner.normalize_user("Васильев И."),
         )
 
+    def test_cleanup_can_terminate_exactly_one_new_target_web_session(self):
+        cleaner = MODULE.ClusterSessionCleaner.__new__(MODULE.ClusterSessionCleaner)
+        cleaner.config = {
+            "clusterSessionCleanup": {
+                "adminEndpoint": "localhost:1545",
+                "terminateUniqueNewTargetWebSession": True,
+            }
+        }
+        cleaner.before = set()
+        cleaner.infobase = "target-infobase"
+        cleaner.cluster = "cluster-id"
+        cleaner.actor_users = set()
+        cleaner.sessions = lambda: [
+            {
+                "session": "session-id",
+                "infobase": "target-infobase",
+                "app-id": "WebClient",
+                "user-name": "unexpected-display-name",
+            }
+        ]
+        calls = []
+        cleaner.run_rac = lambda arguments: calls.append(arguments) or ""
+        cleaner.stop = lambda: None
+
+        result = cleaner.cleanup()
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["terminatedSessions"], ["session-id"])
+        self.assertEqual(calls[0][0:2], ["session", "terminate"])
+
+    def test_cleanup_preserves_multiple_unidentified_target_web_sessions(self):
+        cleaner = MODULE.ClusterSessionCleaner.__new__(MODULE.ClusterSessionCleaner)
+        cleaner.config = {
+            "clusterSessionCleanup": {
+                "adminEndpoint": "localhost:1545",
+                "terminateUniqueNewTargetWebSession": True,
+            }
+        }
+        cleaner.before = set()
+        cleaner.infobase = "target-infobase"
+        cleaner.cluster = "cluster-id"
+        cleaner.actor_users = set()
+        cleaner.sessions = lambda: [
+            {
+                "session": session_id,
+                "infobase": "target-infobase",
+                "app-id": "WebClient",
+                "user-name": "unidentified",
+            }
+            for session_id in ("first", "second")
+        ]
+        calls = []
+        cleaner.run_rac = lambda arguments: calls.append(arguments) or ""
+        cleaner.stop = lambda: None
+
+        result = cleaner.cleanup()
+
+        self.assertEqual(result["status"], "warn")
+        self.assertEqual(result["preservedNewSessions"], ["first", "second"])
+        self.assertEqual(calls, [])
+
     def test_valid_scenario_returns_compact_summary(self):
         summary = MODULE.validate_scenario(valid_scenario())
         self.assertEqual(summary["actors"], 1)
@@ -287,6 +348,45 @@ class ScenarioContractTests(unittest.TestCase):
                 self.assertEqual(logcfg.read_bytes(), original)
             finally:
                 os.environ.pop("TEST_LOGCFG_PATH", None)
+
+    def test_server_log_ignores_declared_expected_exception_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = {
+                "serverTechnologicalLog": {
+                    "ignoredEventPatterns": ["expected probe"],
+                }
+            }
+            evidence = MODULE.ServerTechnologicalLog(config, root / "output", "run")
+            process_dir = evidence.tech_log / "rphost_1"
+            process_dir.mkdir(parents=True)
+            (process_dir / "test.log").write_text(
+                "00:00.000001-0,EXCP,2,level=WARNING,Descr='expected probe'\n"
+                "00:00.000002-0,CONN,1,level=INFO\n",
+                encoding="utf-8",
+            )
+            summary = evidence.summarize()
+            self.assertEqual(summary["gate"], "pass")
+            self.assertEqual(summary["events"], 2)
+            self.assertEqual(summary["exceptions"], 1)
+            self.assertEqual(summary["ignoredEvents"], 1)
+            self.assertEqual(summary["blockingEvents"], 0)
+
+    def test_server_log_keeps_undeclared_query_error_blocking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = {"serverTechnologicalLog": {"ignoredEventPatterns": []}}
+            evidence = MODULE.ServerTechnologicalLog(config, root / "output", "run")
+            process_dir = evidence.tech_log / "rphost_1"
+            process_dir.mkdir(parents=True)
+            (process_dir / "test.log").write_text(
+                "00:00.000001-0,QERR,2,level=ERROR,Descr='unexpected'\n",
+                encoding="utf-8",
+            )
+            summary = evidence.summarize()
+            self.assertEqual(summary["gate"], "fail")
+            self.assertEqual(summary["queryErrors"], 1)
+            self.assertEqual(summary["blockingEvents"], 1)
 
 
 if __name__ == "__main__":

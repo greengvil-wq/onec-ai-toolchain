@@ -26,7 +26,8 @@
     "agentEndpoint": "localhost:1540",
     "adminEndpoint": "localhost:1545",
     "infobase": "example",
-    "terminateAnonymousNewWebSessions": false
+    "terminateAnonymousNewWebSessions": false,
+    "terminateUniqueNewTargetWebSession": false
   },
   "isolatedStandaloneServer": {
     "enabled": false,
@@ -45,6 +46,7 @@
     "enabled": false,
     "configPathEnv": "ONEC_SCENARIO_LOGCFG_PATH",
     "infobase": "example",
-    "reloadSeconds": 65
+    "reloadSeconds": 65,
+    "ignoredEventPatterns": []
   }
 }

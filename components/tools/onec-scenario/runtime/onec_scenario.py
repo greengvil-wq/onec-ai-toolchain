@@ -189,6 +189,13 @@ def validate_config(value: dict[str, Any], scenario: dict[str, Any]) -> None:
                 raise ContractError(
                     "clusterSessionCleanup.terminateAnonymousNewWebSessions must be boolean"
                 )
+            terminate_unique = cleanup.get(
+                "terminateUniqueNewTargetWebSession", False
+            )
+            if not isinstance(terminate_unique, bool):
+                raise ContractError(
+                    "clusterSessionCleanup.terminateUniqueNewTargetWebSession must be boolean"
+                )
     standalone = value.get("isolatedStandaloneServer")
     if standalone is not None:
         if not isinstance(standalone, dict):
@@ -254,6 +261,13 @@ def validate_config(value: dict[str, Any], scenario: dict[str, Any]) -> None:
             if not isinstance(reload_seconds, (int, float)) or not 0 <= reload_seconds <= 120:
                 raise ContractError(
                     "serverTechnologicalLog.reloadSeconds must be from 0 to 120"
+                )
+            ignored_patterns = technological.get("ignoredEventPatterns", [])
+            if not isinstance(ignored_patterns, list) or any(
+                not isinstance(item, str) or not item for item in ignored_patterns
+            ):
+                raise ContractError(
+                    "serverTechnologicalLog.ignoredEventPatterns must be an array of strings"
                 )
             if isinstance(standalone, dict) and standalone.get("enabled") is True:
                 raise ContractError(
@@ -426,7 +440,20 @@ class ClusterSessionCleaner:
         preserved: list[str] = []
         ignored: list[str] = []
         try:
-            for session in self.sessions():
+            sessions = self.sessions()
+            new_target_web_sessions = [
+                session
+                for session in sessions
+                if session.get("session", "")
+                and session.get("session", "") not in self.before
+                and session.get("infobase") == self.infobase
+                and session.get("app-id") == "WebClient"
+            ]
+            terminate_unique = (
+                self.settings.get("terminateUniqueNewTargetWebSession", False) is True
+                and len(new_target_web_sessions) == 1
+            )
+            for session in sessions:
                 session_id = session.get("session", "")
                 is_new = session_id and session_id not in self.before
                 is_target_web_session = (
@@ -446,6 +473,7 @@ class ClusterSessionCleaner:
                             )
                             is True
                         )
+                        or terminate_unique
                     )
                 )
                 if belongs_to_run:
@@ -785,20 +813,55 @@ class ServerTechnologicalLog:
     def summarize(self) -> dict[str, Any]:
         files = sorted(self.tech_log.rglob("*.log")) if self.tech_log.exists() else []
         events = 0
-        errors = 0
+        warnings = 0
+        exceptions = 0
+        query_errors = 0
+        ignored = 0
+        blocking = 0
+        ignored_patterns = [
+            item.casefold() for item in self.settings.get("ignoredEventPatterns", [])
+        ]
         for path in files:
+            records: list[str] = []
+            current: list[str] = []
             for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+                if re.match(r"^\d{2}:\d{2}\.\d+-\d+,", line):
+                    if current:
+                        records.append("\n".join(current))
+                    current = [line]
+                elif current:
+                    current.append(line)
+            if current:
+                records.append("\n".join(current))
+            for record in records:
                 events += 1
-                upper = line.upper()
-                if ",EXCP," in upper or ",QERR," in upper or "LEVEL=ERROR" in upper:
-                    errors += 1
+                upper = record.upper()
+                folded = record.casefold()
+                is_warning = "LEVEL=WARNING" in upper
+                is_exception = ",EXCP," in upper
+                is_query_error = ",QERR," in upper
+                is_error = "LEVEL=ERROR" in upper
+                warnings += int(is_warning)
+                exceptions += int(is_exception)
+                query_errors += int(is_query_error)
+                is_candidate = is_exception or is_query_error or is_error
+                is_ignored = is_candidate and any(
+                    pattern in folded for pattern in ignored_patterns
+                )
+                ignored += int(is_ignored)
+                blocking += int(is_candidate and not is_ignored)
         return {
             "status": "pass" if files else "fail",
-            "gate": "fail" if errors else "pass",
+            "gate": "fail" if blocking else "pass",
             "path": str(self.tech_log.relative_to(self.output)).replace("\\", "/"),
             "files": len(files),
             "events": events,
-            "errors": errors,
+            "warnings": warnings,
+            "exceptions": exceptions,
+            "queryErrors": query_errors,
+            "ignoredEvents": ignored,
+            "blockingEvents": blocking,
+            "errors": blocking,
         }
 
     def stop_and_collect(self) -> dict[str, Any]:
