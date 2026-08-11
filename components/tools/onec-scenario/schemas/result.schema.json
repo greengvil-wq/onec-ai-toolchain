@@ -18,6 +18,7 @@
     "events": {"type": "array", "items": {"type": "string"}},
     "artifacts": {"type": "object"},
     "sessionCleanup": {"type": "object"},
+    "journalEvidence": {"type": "object"},
     "failure": {"type": "object"}
   }
 }

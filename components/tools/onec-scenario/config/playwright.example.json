@@ -25,6 +25,26 @@
     "racExecutableEnv": "ONEC_SCENARIO_RAC_PATH",
     "agentEndpoint": "localhost:1540",
     "adminEndpoint": "localhost:1545",
-    "infobase": "example"
+    "infobase": "example",
+    "terminateAnonymousNewWebSessions": false
+  },
+  "isolatedStandaloneServer": {
+    "enabled": false,
+    "ibsrvExecutableEnv": "ONEC_SCENARIO_IBSRV_PATH",
+    "ibcmdExecutableEnv": "ONEC_SCENARIO_IBCMD_PATH",
+    "databasePathEnv": "ONEC_SCENARIO_DATABASE_PATH",
+    "httpPort": 8315
+  },
+  "serverRegistrationLog": {
+    "enabled": false,
+    "ibcmdExecutableEnv": "ONEC_SCENARIO_IBCMD_PATH",
+    "eventLogPathEnv": "ONEC_SCENARIO_EVENTLOG_PATH",
+    "blockingEventPatterns": ["AuthenticationError"]
+  },
+  "serverTechnologicalLog": {
+    "enabled": false,
+    "configPathEnv": "ONEC_SCENARIO_LOGCFG_PATH",
+    "infobase": "example",
+    "reloadSeconds": 65
   }
 }

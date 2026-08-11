@@ -27,7 +27,8 @@
         "additionalProperties": false,
         "properties": {
           "usernameEnv": {"type": "string", "minLength": 1},
-          "passwordEnv": {"type": "string", "minLength": 1}
+          "passwordEnv": {"type": "string", "minLength": 1},
+          "passwordOptional": {"type": "boolean"}
         }
       }
     },
@@ -55,7 +56,46 @@
         "racExecutableEnv": {"type": "string", "minLength": 1},
         "agentEndpoint": {"type": "string", "minLength": 1},
         "adminEndpoint": {"type": "string", "minLength": 1},
-        "infobase": {"type": "string", "minLength": 1}
+        "infobase": {"type": "string", "minLength": 1},
+        "terminateAnonymousNewWebSessions": {"type": "boolean"}
+      }
+    },
+    "isolatedStandaloneServer": {
+      "type": "object",
+      "required": ["enabled", "ibsrvExecutableEnv", "ibcmdExecutableEnv", "databasePathEnv", "httpPort"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ibsrvExecutableEnv": {"type": "string", "minLength": 1},
+        "ibcmdExecutableEnv": {"type": "string", "minLength": 1},
+        "databasePathEnv": {"type": "string", "minLength": 1},
+        "httpPort": {"type": "integer", "minimum": 1024, "maximum": 65535}
+      }
+    },
+    "serverRegistrationLog": {
+      "type": "object",
+      "required": ["enabled", "ibcmdExecutableEnv", "eventLogPathEnv"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ibcmdExecutableEnv": {"type": "string", "minLength": 1},
+        "eventLogPathEnv": {"type": "string", "minLength": 1},
+        "blockingEventPatterns": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "serverTechnologicalLog": {
+      "type": "object",
+      "required": ["enabled", "configPathEnv", "infobase"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "configPathEnv": {"type": "string", "minLength": 1},
+        "infobase": {"type": "string", "minLength": 1},
+        "reloadSeconds": {"type": "number", "minimum": 0, "maximum": 120}
       }
     }
   }

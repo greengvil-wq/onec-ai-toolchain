@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "ut-to-erp",
-  "version": 15,
+  "version": 16,
   "description": "Профиль проекта перехода с УТ на ERP",
   "extends": "onec-development",
   "entries": [

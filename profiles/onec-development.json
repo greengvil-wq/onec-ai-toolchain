@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 20,
+  "version": 21,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
