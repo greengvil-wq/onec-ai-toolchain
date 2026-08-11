@@ -19,8 +19,8 @@ function Resolve-RequiredFile([string]$Path, [string]$Label) {
 function Invoke-Adapter([string]$Name, [string]$Path, [string]$ResolvedProfile, [string]$Artifacts) {
     $adapter = Resolve-RequiredFile $Path "$Name adapter"
     & $adapter -ProfilePath $ResolvedProfile -ArtifactsDirectory $Artifacts
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Name adapter failed with exit code $LASTEXITCODE"
+    if (-not $?) {
+        throw "$Name adapter failed"
     }
 }
 
