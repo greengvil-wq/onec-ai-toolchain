@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "web-client-login-smoke",
+  "title": "Вход в веб-клиент и открытие начальной страницы",
+  "actors": {
+    "initiator": {"role": "Инициатор"}
+  },
+  "steps": [
+    {
+      "actor": "initiator",
+      "action": "page.open",
+      "params": {"path": ""}
+    },
+    {
+      "actor": "initiator",
+      "action": "session.login"
+    },
+    {
+      "actor": "initiator",
+      "action": "text.assert_visible",
+      "params": {"text": "Главное", "exact": true},
+      "emit": "session_ready"
+    }
+  ]
+}

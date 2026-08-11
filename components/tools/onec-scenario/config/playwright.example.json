@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "environment": {
+    "id": "example-development-copy",
+    "kind": "development-copy"
+  },
+  "baseUrl": "http://localhost/example-web-client/",
+  "browser": "chromium",
+  "headless": true,
+  "actors": {
+    "initiator": {
+      "usernameEnv": "ONEC_SCENARIO_INITIATOR_USER",
+      "passwordEnv": "ONEC_SCENARIO_INITIATOR_PASSWORD"
+    }
+  },
+  "elements": {
+    "login.username": {"by": "label", "value": "Пользователь"},
+    "login.password": {"by": "label", "value": "Пароль"},
+    "login.submit": {"by": "role", "value": "button", "name": "Войти"}
+  }
+}

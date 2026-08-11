@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/onec-ai-toolchain/onec-scenario/playwright-config.schema.json",
+  "title": "1C scenario Playwright runner config",
+  "type": "object",
+  "required": ["schemaVersion", "environment", "baseUrl", "actors", "elements"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "environment": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["test", "development-copy"]}
+      }
+    },
+    "baseUrl": {"type": "string", "minLength": 1},
+    "browser": {"enum": ["chromium", "firefox", "webkit"]},
+    "headless": {"type": "boolean"},
+    "actors": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["usernameEnv", "passwordEnv"],
+        "additionalProperties": false,
+        "properties": {
+          "usernameEnv": {"type": "string", "minLength": 1},
+          "passwordEnv": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "elements": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["by", "value"],
+        "additionalProperties": false,
+        "properties": {
+          "by": {"enum": ["role", "label", "text", "title", "testId", "css"]},
+          "value": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "exact": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/onec-ai-toolchain/onec-scenario/scenario.schema.json",
+  "title": "1C semantic scenario",
+  "type": "object",
+  "required": ["schemaVersion", "id", "actors", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+    "title": {"type": "string"},
+    "actors": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["role"],
+        "additionalProperties": false,
+        "properties": {"role": {"type": "string", "minLength": 1}}
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["actor", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "actor": {"type": "string", "minLength": 1},
+          "action": {
+            "enum": [
+              "page.open",
+              "session.login",
+              "element.click",
+              "element.fill",
+              "element.assert_text",
+              "text.assert_visible",
+              "page.assert_url"
+            ]
+          },
+          "params": {"type": "object"},
+          "timeoutSeconds": {"type": "number", "exclusiveMinimum": 0},
+          "waitFor": {"type": "string", "minLength": 1},
+          "emit": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

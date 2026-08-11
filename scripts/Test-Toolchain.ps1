@@ -13,6 +13,14 @@ $OnecTestPath = Join-Path $Root 'components/tools/onec-test'
 $OnecTestSchemasPath = Join-Path $OnecTestPath 'schemas'
 $OnecTestExamplesPath = Join-Path $OnecTestPath 'examples'
 $OnecTestPowerShellPath = Join-Path $OnecTestPath 'powershell'
+$OnecScenarioPath = Join-Path $Root 'components/tools/onec-scenario'
+$OnecScenarioRuntime = Join-Path $OnecScenarioPath 'runtime/onec_scenario.py'
+$OnecScenarioTests = Join-Path $OnecScenarioPath 'tests'
+$OnecScenarioSchema = Join-Path $OnecScenarioPath 'schemas/scenario.schema.json'
+$OnecScenarioResultSchema = Join-Path $OnecScenarioPath 'schemas/result.schema.json'
+$OnecScenarioConfigSchema = Join-Path $OnecScenarioPath 'schemas/playwright-config.schema.json'
+$OnecScenarioExample = Join-Path $OnecScenarioPath 'examples/scenario.json'
+$OnecScenarioConfigExample = Join-Path $OnecScenarioPath 'config/playwright.example.json'
 $OnecSandboxPath = Join-Path $Root 'components/tools/onec-sandbox'
 $OnecSandboxRuntime = Join-Path $OnecSandboxPath 'runtime/onec_sandbox.py'
 $OnecSandboxTests = Join-Path $OnecSandboxPath 'tests'
@@ -517,6 +525,59 @@ foreach ($DevEnvironmentScript in @($OnecDevEnvironmentScript, $OnecDevEnvironme
         foreach ($ParseError in @($ParseErrors)) {
             $Failures.Add("PowerShell syntax error in onec-dev-environment: $($ParseError.Message)")
         }
+    }
+}
+
+$OnecScenarioFiles = @(
+    $OnecScenarioRuntime,
+    $OnecScenarioSchema,
+    $OnecScenarioResultSchema,
+    $OnecScenarioConfigSchema,
+    $OnecScenarioExample,
+    $OnecScenarioConfigExample
+)
+foreach ($ScenarioFile in $OnecScenarioFiles) {
+    if (-not (Test-Path -LiteralPath $ScenarioFile -PathType Leaf)) {
+        $Failures.Add("Missing onec-scenario file: $ScenarioFile")
+    }
+}
+if ($OnecScenarioFiles.Where({ Test-Path -LiteralPath $_ -PathType Leaf }).Count -eq $OnecScenarioFiles.Count) {
+    try {
+        $ScenarioSchema = Read-JsonFile -Path $OnecScenarioSchema
+        $ScenarioResultSchema = Read-JsonFile -Path $OnecScenarioResultSchema
+        $ScenarioConfigSchema = Read-JsonFile -Path $OnecScenarioConfigSchema
+        $ScenarioExample = Read-JsonFile -Path $OnecScenarioExample
+        $ScenarioConfigExample = Read-JsonFile -Path $OnecScenarioConfigExample
+        if ($ScenarioSchema.properties.schemaVersion.const -ne 1 -or
+            $ScenarioResultSchema.properties.schemaVersion.const -ne 1 -or
+            $ScenarioConfigSchema.properties.schemaVersion.const -ne 1 -or
+            $ScenarioExample.schemaVersion -ne 1 -or
+            $ScenarioConfigExample.schemaVersion -ne 1) {
+            $Failures.Add('onec-scenario schemaVersion must be 1')
+        }
+        Test-RequiredProperties -Value $ScenarioExample -Required @($ScenarioSchema.required) -Context 'onec-scenario example'
+        if (@($ScenarioExample.steps).Count -eq 0) {
+            $Failures.Add('onec-scenario example has no steps')
+        }
+        $SerializedConfig = $ScenarioConfigExample | ConvertTo-Json -Depth 20
+        if ($SerializedConfig -match '(?i)"password"\s*:') {
+            $Failures.Add('onec-scenario example config must not contain a password')
+        }
+    }
+    catch {
+        $Failures.Add("Invalid onec-scenario contract: $($_.Exception.Message)")
+    }
+}
+if (-not (Test-Path -LiteralPath $OnecScenarioTests -PathType Container)) {
+    $Failures.Add("Missing onec-scenario tests: $OnecScenarioTests")
+}
+elseif ($PythonCommand) {
+    & $PythonCommand.Source @PythonArguments `
+        -m unittest discover `
+        -s $OnecScenarioTests `
+        -p 'test_*.py'
+    if ($LASTEXITCODE -ne 0) {
+        $Failures.Add("onec-scenario unit tests failed with exit code $LASTEXITCODE")
     }
 }
 foreach ($DevEnvironmentXml in @($OnecDevEnvironmentUserProcessorRoot, $OnecDevEnvironmentUserProcessorForm, $OnecDevEnvironmentUserProcessorLayout)) {

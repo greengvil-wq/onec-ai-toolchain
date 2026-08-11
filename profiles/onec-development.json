@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 19,
+  "version": 20,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
@@ -39,6 +39,22 @@
     {
       "source": "components/tools/onec-test/powershell",
       "target": "tools/onec_test_support"
+    },
+    {
+      "source": "components/tools/onec-scenario/runtime/onec_scenario.py",
+      "target": "tools/onec_scenario.py"
+    },
+    {
+      "source": "components/tools/onec-scenario/config/playwright.example.json",
+      "target": "config/onec-scenario.example.json"
+    },
+    {
+      "source": "components/tools/onec-scenario/schemas",
+      "target": "docs/toolchain/onec-scenario/schemas"
+    },
+    {
+      "source": "components/tools/onec-scenario/README.md",
+      "target": "docs/toolchain/onec-scenario/README.md"
     },
     {
       "source": "components/tools/onec-sandbox/runtime/onec_sandbox.py",

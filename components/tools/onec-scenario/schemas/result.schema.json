@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/onec-ai-toolchain/onec-scenario/result.schema.json",
+  "title": "1C scenario execution result",
+  "type": "object",
+  "required": ["schemaVersion", "scenarioId", "correlationId", "runner", "status", "startedAtUtc", "finishedAtUtc", "durationMs", "steps", "events", "artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "scenarioId": {"type": "string"},
+    "correlationId": {"type": "string"},
+    "runner": {"enum": ["playwright", "vanessa"]},
+    "status": {"enum": ["pass", "product_failure", "test_failure", "infra_failure"]},
+    "startedAtUtc": {"type": "string"},
+    "finishedAtUtc": {"type": "string"},
+    "durationMs": {"type": "integer", "minimum": 0},
+    "steps": {"type": "array", "items": {"type": "object"}},
+    "events": {"type": "array", "items": {"type": "string"}},
+    "artifacts": {"type": "object"},
+    "failure": {"type": "object"}
+  }
+}
