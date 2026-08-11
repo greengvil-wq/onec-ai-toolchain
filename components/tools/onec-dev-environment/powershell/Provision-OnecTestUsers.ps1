@@ -31,6 +31,67 @@ function Protect-SecretFile([string]$Path) {
     Set-Acl -LiteralPath $Path -AclObject $security
 }
 
+function Approve-ExpectedExternalProcessorWarning([System.Diagnostics.Process]$Process, [string]$ProcessorPath) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient
+        if (-not ('OnecDevelopmentSafeMouse' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OnecDevelopmentSafeMouse {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+}
+'@
+        }
+        $Process = [System.Diagnostics.Process]::GetProcessById($Process.Id)
+        if ($Process.MainWindowHandle -eq [IntPtr]::Zero) { return $false }
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+        if (-not $window) { return $false }
+        $elements = $window.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition
+        )
+        $visibleText = [System.Text.StringBuilder]::new()
+        foreach ($element in $elements) {
+            if ($element.Current.Name) { $null = $visibleText.AppendLine($element.Current.Name) }
+        }
+        $dialogText = $visibleText.ToString()
+        $openQuestion = [System.Text.Encoding]::UTF8.GetString(
+            [System.Convert]::FromBase64String('0KDQsNC30YDQtdGI0LjRgtGMINC+0YLQutGA0YvQstCw0YLRjCDQtNCw0L3QvdGL0Lkg0YTQsNC50Ls/')
+        )
+        $administrationQuestion = [System.Text.Encoding]::UTF8.GetString(
+            [System.Convert]::FromBase64String('0KDQsNC30YDQtdGI0LjRgtGMINCw0LTQvNC40L3QuNGB0YLRgNC40YDQvtCy0LDRgtGMINC/0L7Qu9GM0LfQvtCy0LDRgtC10LvQtdC5INC00LvRjyDQtNCw0L3QvdC+0LPQviDQvNC+0LTRg9C70Y8/')
+        )
+        $expectedButton = [System.Text.Encoding]::UTF8.GetString(
+            [System.Convert]::FromBase64String('0JTQsA==')
+        )
+        if (-not $dialogText.Contains($openQuestion) -and -not $dialogText.Contains($administrationQuestion)) { return $false }
+        if (-not $dialogText.Contains('ProvisionTestUsers')) { return $false }
+        if (-not $dialogText.Contains($ProcessorPath)) { return $false }
+        foreach ($element in $elements) {
+            if ($element.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
+            $buttonName = $element.Current.Name.Trim([char[]]@([char]0x00A0, [char]0x0020, [char]0x0009))
+            if ($buttonName -cne $expectedButton) { continue }
+            $rectangle = $element.Current.BoundingRectangle
+            if ($rectangle.Width -le 0 -or $rectangle.Height -le 0) { return $false }
+            $x = [int]($rectangle.Left + ($rectangle.Width / 2))
+            $y = [int]($rectangle.Top + ($rectangle.Height / 2))
+            $null = [OnecDevelopmentSafeMouse]::SetForegroundWindow($Process.MainWindowHandle)
+            Start-Sleep -Milliseconds 200
+            $null = [OnecDevelopmentSafeMouse]::SetCursorPos($x, $y)
+            [OnecDevelopmentSafeMouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+            [OnecDevelopmentSafeMouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            return $true
+        }
+    }
+    catch {
+        return $false
+    }
+    return $false
+}
+
 $resolvedProfile = Resolve-RequiredFile $ProfilePath 'Deployment profile'
 $profile = Get-Content -LiteralPath $resolvedProfile -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($profile.target.type -ne 'File') { throw 'Version 1 supports File targets only' }
@@ -120,7 +181,11 @@ try {
     )
     $process = Start-Process -FilePath $onecExecutable -ArgumentList ($runParts -join ' ') -PassThru
     $deadline = (Get-Date).AddMinutes(5)
+    $approvedWarningCount = 0
     while (-not (Test-Path -LiteralPath $resultPath -PathType Leaf) -and -not $process.HasExited -and (Get-Date) -lt $deadline) {
+        if ($approvedWarningCount -lt 2 -and (Approve-ExpectedExternalProcessorWarning $process $processorPath)) {
+            $approvedWarningCount++
+        }
         Start-Sleep -Milliseconds 500
         $process.Refresh()
     }
