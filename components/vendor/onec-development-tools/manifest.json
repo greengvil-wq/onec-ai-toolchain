@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "artifacts": [
+    {
+      "id": "yaxunit",
+      "version": "25.12",
+      "path": "yaxunit/25.12/YAxUnit-25.12.cfe",
+      "sha256": "805a2277c997a3c24be0b0d080696479e91e4a15ed7e27aaf3991a7346522d70",
+      "source": "https://github.com/bia-technologies/yaxunit/releases/tag/25.12",
+      "license": "Apache-2.0",
+      "licensePath": "yaxunit/LICENSE"
+    },
+    {
+      "id": "mcp-toolkit",
+      "version": "1.8.0",
+      "path": "mcp-toolkit/1.8.0/MCP_Toolkit.epf",
+      "sha256": "9abbce49113248f56f980737184c2d311addf20151400455fa83942c3e6a96ea",
+      "source": "https://github.com/ROCTUP/1c-mcp-toolkit/releases/tag/v1.8.0",
+      "license": "GPL-3.0",
+      "licensePath": "mcp-toolkit/LICENSE"
+    }
+  ]
+}

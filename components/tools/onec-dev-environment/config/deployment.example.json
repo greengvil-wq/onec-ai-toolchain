@@ -9,6 +9,18 @@
   "onecExecutable": "C:/Program Files/1cv8/8.3.27.1989/bin/1cv8.exe",
   "administratorCredentialFile": "C:/secure/project-admin.credential.xml",
   "artifactsDirectory": "artifacts/deployment/project-development",
+  "toolArtifacts": [
+    {
+      "id": "yaxunit",
+      "path": "vendor/onec-development-tools/yaxunit/25.12/YAxUnit-25.12.cfe",
+      "sha256": "805a2277c997a3c24be0b0d080696479e91e4a15ed7e27aaf3991a7346522d70"
+    },
+    {
+      "id": "mcp-toolkit",
+      "path": "vendor/onec-development-tools/mcp-toolkit/1.8.0/MCP_Toolkit.epf",
+      "sha256": "9abbce49113248f56f980737184c2d311addf20151400455fa83942c3e6a96ea"
+    }
+  ],
   "testUsers": [
     { "name": "TestInitiator", "role": "initiator" },
     { "name": "TestProcurement", "role": "procurement" },

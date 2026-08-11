@@ -21,6 +21,8 @@ $OnecSandboxPowerShell = Join-Path $OnecSandboxPath 'powershell'
 $OnecDevEnvironmentPath = Join-Path $Root 'components/tools/onec-dev-environment'
 $OnecDevEnvironmentScript = Join-Path $OnecDevEnvironmentPath 'powershell/Deploy-OnecDevelopmentBase.ps1'
 $OnecDevEnvironmentExample = Join-Path $OnecDevEnvironmentPath 'config/deployment.example.json'
+$OnecDevelopmentVendorPath = Join-Path $Root 'components/vendor/onec-development-tools'
+$OnecDevelopmentVendorManifest = Join-Path $OnecDevelopmentVendorPath 'manifest.json'
 
 function Read-JsonFile {
     param(
@@ -443,6 +445,20 @@ elseif ($PythonCommand) {
 if (-not (Test-Path -LiteralPath $OnecSandboxPowerShell -PathType Container)) {
     $Failures.Add("Missing onec-sandbox PowerShell helpers: $OnecSandboxPowerShell")
 }
+else {
+    foreach ($PowerShellFile in @(Get-ChildItem -LiteralPath $OnecSandboxPowerShell -Filter '*.ps1' -File)) {
+        $Tokens = $null
+        $ParseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            $PowerShellFile.FullName,
+            [ref]$Tokens,
+            [ref]$ParseErrors
+        ) | Out-Null
+        foreach ($ParseError in @($ParseErrors)) {
+            $Failures.Add("PowerShell syntax error in $($PowerShellFile.Name): $($ParseError.Message)")
+        }
+    }
+}
 
 foreach ($DevEnvironmentFile in @($OnecDevEnvironmentScript, $OnecDevEnvironmentExample)) {
     if (-not (Test-Path -LiteralPath $DevEnvironmentFile -PathType Leaf)) {
@@ -475,21 +491,36 @@ if (Test-Path -LiteralPath $OnecDevEnvironmentScript -PathType Leaf) {
         $Failures.Add("PowerShell syntax error in onec-dev-environment: $($ParseError.Message)")
     }
 }
+
+if (-not (Test-Path -LiteralPath $OnecDevelopmentVendorManifest -PathType Leaf)) {
+    $Failures.Add("Missing development tools manifest: $OnecDevelopmentVendorManifest")
+}
 else {
-    foreach ($PowerShellFile in @(Get-ChildItem -LiteralPath $OnecSandboxPowerShell -Filter '*.ps1' -File)) {
-        $Tokens = $null
-        $ParseErrors = $null
-        [System.Management.Automation.Language.Parser]::ParseFile(
-            $PowerShellFile.FullName,
-            [ref]$Tokens,
-            [ref]$ParseErrors
-        ) | Out-Null
-        foreach ($ParseError in @($ParseErrors)) {
-            $Failures.Add("PowerShell syntax error in $($PowerShellFile.Name): $($ParseError.Message)")
+    try {
+        $VendorManifest = Read-JsonFile -Path $OnecDevelopmentVendorManifest
+        foreach ($Artifact in @($VendorManifest.artifacts)) {
+            Test-RequiredProperties -Value $Artifact `
+                -Required @('id', 'version', 'path', 'sha256', 'source', 'license', 'licensePath') `
+                -Context "vendor artifact $($Artifact.id)"
+            $ArtifactPath = Join-Path $OnecDevelopmentVendorPath ([string]$Artifact.path)
+            $LicensePath = Join-Path $OnecDevelopmentVendorPath ([string]$Artifact.licensePath)
+            if (-not (Test-Path -LiteralPath $ArtifactPath -PathType Leaf)) {
+                $Failures.Add("Missing vendor artifact: $ArtifactPath")
+                continue
+            }
+            if (-not (Test-Path -LiteralPath $LicensePath -PathType Leaf)) {
+                $Failures.Add("Missing vendor license: $LicensePath")
+            }
+            $ActualHash = (Get-FileHash -LiteralPath $ArtifactPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($ActualHash -ne ([string]$Artifact.sha256).ToLowerInvariant()) {
+                $Failures.Add("Vendor artifact checksum mismatch: $($Artifact.id)")
+            }
         }
     }
+    catch {
+        $Failures.Add("Invalid development tools manifest: $($_.Exception.Message)")
+    }
 }
-
 if ($Failures.Count -gt 0) {
     foreach ($Failure in $Failures) {
         Write-Error $Failure

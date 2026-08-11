@@ -49,6 +49,15 @@ $targetPath = [System.IO.Path]::GetFullPath([string]$profile.target.path)
 $sourceItem = Get-Item -LiteralPath $sourceDump
 $sourceHash = (Get-FileHash -LiteralPath $sourceDump -Algorithm SHA256).Hash.ToLowerInvariant()
 $artifacts = [System.IO.Path]::GetFullPath([string]$profile.artifactsDirectory)
+$verifiedTools = @()
+foreach ($toolArtifact in @($profile.toolArtifacts)) {
+    $toolPath = Resolve-RequiredFile ([string]$toolArtifact.path) "Tool artifact $($toolArtifact.id)"
+    $toolHash = (Get-FileHash -LiteralPath $toolPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($toolHash -ne ([string]$toolArtifact.sha256).ToLowerInvariant()) {
+        throw "Tool artifact checksum mismatch: $($toolArtifact.id)"
+    }
+    $verifiedTools += [ordered]@{ id = [string]$toolArtifact.id; path = $toolPath; sha256 = $toolHash }
+}
 $plan = [ordered]@{
     schemaVersion = 1
     databaseId = [string]$profile.databaseId
@@ -56,6 +65,7 @@ $plan = [ordered]@{
     source = [ordered]@{ path = $sourceDump; sizeBytes = $sourceItem.Length; sha256 = $sourceHash }
     target = [ordered]@{ type = 'File'; path = $targetPath }
     administrator = $credential.UserName
+    toolArtifacts = $verifiedTools
     testUsers = @($profile.testUsers)
     stages = @('validate', 'restore', 'verify-administrator', 'tools', 'users')
 }
