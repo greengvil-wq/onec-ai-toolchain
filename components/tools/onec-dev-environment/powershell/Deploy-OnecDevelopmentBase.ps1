@@ -36,6 +36,23 @@ if ($profile.PSObject.Properties.Name -contains 'password') {
 if (@($profile.testUsers).Count -eq 0) { throw 'At least one test user is required' }
 $duplicateUsers = @($profile.testUsers | Group-Object name | Where-Object Count -gt 1)
 if ($duplicateUsers.Count -gt 0) { throw 'Test user names must be unique' }
+foreach ($testUser in @($profile.testUsers)) {
+    if ($testUser.PSObject.Properties.Name -contains 'password') {
+        throw "Plain-text password is prohibited for test user: $($testUser.name)"
+    }
+    if (-not $testUser.credentialFile) {
+        throw "credentialFile is required for test user: $($testUser.name)"
+    }
+    $testUserCredentialFile = Resolve-RequiredFile ([string]$testUser.credentialFile) "Credential for $($testUser.name)"
+    $testUserCredential = Import-Clixml -LiteralPath $testUserCredentialFile
+    if ($testUserCredential -isnot [System.Management.Automation.PSCredential]) {
+        throw "Credential for $($testUser.name) must be a DPAPI-protected PSCredential CLIXML file"
+    }
+    if ($testUserCredential.UserName -cne [string]$testUser.name) {
+        throw "Credential user name does not match profile user: $($testUser.name)"
+    }
+    $testUserCredential = $null
+}
 
 $sourceDump = Resolve-RequiredFile ([string]$profile.sourceDump) 'Source DT'
 $onecExecutable = Resolve-RequiredFile ([string]$profile.onecExecutable) '1C executable'

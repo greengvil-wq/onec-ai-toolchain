@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 17,
+  "version": 19,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
@@ -55,6 +55,18 @@
     {
       "source": "components/tools/onec-dev-environment/powershell/Deploy-OnecDevelopmentBase.ps1",
       "target": "tools/onec_dev_environment/Deploy-OnecDevelopmentBase.ps1"
+    },
+    {
+      "source": "components/tools/onec-dev-environment/powershell/Install-OnecDevelopmentTools.ps1",
+      "target": "tools/onec_dev_environment/Install-OnecDevelopmentTools.ps1"
+    },
+    {
+      "source": "components/tools/onec-dev-environment/powershell/Provision-OnecTestUsers.ps1",
+      "target": "tools/onec_dev_environment/Provision-OnecTestUsers.ps1"
+    },
+    {
+      "source": "components/tools/onec-dev-environment/onec/ProvisionTestUsers",
+      "target": "tools/onec_dev_environment/onec/ProvisionTestUsers"
     },
     {
       "source": "components/tools/onec-dev-environment/config/deployment.example.json",

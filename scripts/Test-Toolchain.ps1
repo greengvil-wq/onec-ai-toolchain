@@ -20,6 +20,12 @@ $OnecSandboxExample = Join-Path $OnecSandboxPath 'config/registry.example.json'
 $OnecSandboxPowerShell = Join-Path $OnecSandboxPath 'powershell'
 $OnecDevEnvironmentPath = Join-Path $Root 'components/tools/onec-dev-environment'
 $OnecDevEnvironmentScript = Join-Path $OnecDevEnvironmentPath 'powershell/Deploy-OnecDevelopmentBase.ps1'
+$OnecDevEnvironmentInstaller = Join-Path $OnecDevEnvironmentPath 'powershell/Install-OnecDevelopmentTools.ps1'
+$OnecDevEnvironmentUserProvisioner = Join-Path $OnecDevEnvironmentPath 'powershell/Provision-OnecTestUsers.ps1'
+$OnecDevEnvironmentUserProcessorRoot = Join-Path $OnecDevEnvironmentPath 'onec/ProvisionTestUsers/ProvisionTestUsers.xml'
+$OnecDevEnvironmentUserProcessorForm = Join-Path $OnecDevEnvironmentPath 'onec/ProvisionTestUsers/ProvisionTestUsers/Forms/Main.xml'
+$OnecDevEnvironmentUserProcessorLayout = Join-Path $OnecDevEnvironmentPath 'onec/ProvisionTestUsers/ProvisionTestUsers/Forms/Main/Ext/Form.xml'
+$OnecDevEnvironmentUserProcessorModule = Join-Path $OnecDevEnvironmentPath 'onec/ProvisionTestUsers/ProvisionTestUsers/Forms/Main/Ext/Form/Module.bsl'
 $OnecDevEnvironmentExample = Join-Path $OnecDevEnvironmentPath 'config/deployment.example.json'
 $OnecDevelopmentVendorPath = Join-Path $Root 'components/vendor/onec-development-tools'
 $OnecDevelopmentVendorManifest = Join-Path $OnecDevelopmentVendorPath 'manifest.json'
@@ -460,7 +466,16 @@ else {
     }
 }
 
-foreach ($DevEnvironmentFile in @($OnecDevEnvironmentScript, $OnecDevEnvironmentExample)) {
+foreach ($DevEnvironmentFile in @(
+    $OnecDevEnvironmentScript,
+    $OnecDevEnvironmentInstaller,
+    $OnecDevEnvironmentUserProvisioner,
+    $OnecDevEnvironmentUserProcessorRoot,
+    $OnecDevEnvironmentUserProcessorForm,
+    $OnecDevEnvironmentUserProcessorLayout,
+    $OnecDevEnvironmentUserProcessorModule,
+    $OnecDevEnvironmentExample
+)) {
     if (-not (Test-Path -LiteralPath $DevEnvironmentFile -PathType Leaf)) {
         $Failures.Add("Missing onec-dev-environment file: $DevEnvironmentFile")
     }
@@ -474,21 +489,41 @@ if (Test-Path -LiteralPath $OnecDevEnvironmentExample -PathType Leaf) {
         if ($DeploymentExample.PSObject.Properties.Name -contains 'password') {
             $Failures.Add('onec-dev-environment example must not contain a password field')
         }
+        foreach ($TestUser in @($DeploymentExample.testUsers)) {
+            if (-not $TestUser.credentialFile) {
+                $Failures.Add("onec-dev-environment test user is missing credentialFile: $($TestUser.name)")
+            }
+            if ($TestUser.PSObject.Properties.Name -contains 'password') {
+                $Failures.Add("onec-dev-environment test user contains a prohibited password field: $($TestUser.name)")
+            }
+        }
     }
     catch {
         $Failures.Add("Invalid onec-dev-environment example: $($_.Exception.Message)")
     }
 }
-if (Test-Path -LiteralPath $OnecDevEnvironmentScript -PathType Leaf) {
-    $Tokens = $null
-    $ParseErrors = $null
-    [System.Management.Automation.Language.Parser]::ParseFile(
-        $OnecDevEnvironmentScript,
-        [ref]$Tokens,
-        [ref]$ParseErrors
-    ) | Out-Null
-    foreach ($ParseError in @($ParseErrors)) {
-        $Failures.Add("PowerShell syntax error in onec-dev-environment: $($ParseError.Message)")
+foreach ($DevEnvironmentScript in @($OnecDevEnvironmentScript, $OnecDevEnvironmentInstaller, $OnecDevEnvironmentUserProvisioner)) {
+    if (Test-Path -LiteralPath $DevEnvironmentScript -PathType Leaf) {
+        $Tokens = $null
+        $ParseErrors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            $DevEnvironmentScript,
+            [ref]$Tokens,
+            [ref]$ParseErrors
+        ) | Out-Null
+        foreach ($ParseError in @($ParseErrors)) {
+            $Failures.Add("PowerShell syntax error in onec-dev-environment: $($ParseError.Message)")
+        }
+    }
+}
+foreach ($DevEnvironmentXml in @($OnecDevEnvironmentUserProcessorRoot, $OnecDevEnvironmentUserProcessorForm, $OnecDevEnvironmentUserProcessorLayout)) {
+    if (Test-Path -LiteralPath $DevEnvironmentXml -PathType Leaf) {
+        try {
+            $null = [xml](Get-Content -LiteralPath $DevEnvironmentXml -Raw -Encoding UTF8)
+        }
+        catch {
+            $Failures.Add("Invalid onec-dev-environment XML: $DevEnvironmentXml - $($_.Exception.Message)")
+        }
     }
 }
 

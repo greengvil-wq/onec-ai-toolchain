@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<ExternalDataProcessor uuid="8b7c1040-b99e-45fc-b958-d43864a40d5c">
+		<InternalInfo>
+			<xr:ContainedObject>
+				<xr:ClassId>c3831ec8-d8d5-4f93-8a22-f9bfae07327f</xr:ClassId>
+				<xr:ObjectId>77041d39-6cfb-41a9-b2ce-9f1851027948</xr:ObjectId>
+			</xr:ContainedObject>
+			<xr:GeneratedType name="ExternalDataProcessorObject.ProvisionTestUsers" category="Object">
+				<xr:TypeId>cc0a5bb3-3a88-47cb-8f04-22436271b307</xr:TypeId>
+				<xr:ValueId>2e87eb89-75bf-4fb7-86dc-f85118171ae5</xr:ValueId>
+			</xr:GeneratedType>
+		</InternalInfo>
+		<Properties>
+			<Name>ProvisionTestUsers</Name>
+			<Synonym>
+				<v8:item>
+					<v8:lang>en</v8:lang>
+					<v8:content>Provision test users</v8:content>
+				</v8:item>
+			</Synonym>
+			<Comment>Fail-closed provisioning of existing infobase users for an isolated development copy.</Comment>
+			<DefaultForm>ExternalDataProcessor.ProvisionTestUsers.Form.Main</DefaultForm>
+			<AuxiliaryForm/>
+		</Properties>
+		<ChildObjects>
+			<Form>Main</Form>
+		</ChildObjects>
+	</ExternalDataProcessor>
+</MetaDataObject>

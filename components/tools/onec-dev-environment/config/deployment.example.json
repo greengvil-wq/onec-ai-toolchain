@@ -22,12 +22,12 @@
     }
   ],
   "testUsers": [
-    { "name": "TestInitiator", "role": "initiator" },
-    { "name": "TestProcurement", "role": "procurement" },
-    { "name": "TestApprover", "role": "finance-director" }
+    { "name": "TestInitiator", "role": "initiator", "credentialFile": "C:/secure/test-initiator.credential.xml" },
+    { "name": "TestProcurement", "role": "procurement", "credentialFile": "C:/secure/test-procurement.credential.xml" },
+    { "name": "TestApprover", "role": "finance-director", "credentialFile": "C:/secure/test-approver.credential.xml" }
   ],
   "adapters": {
-    "users": "C:/local-adapters/Provision-TestUsers.ps1",
-    "tools": "C:/local-adapters/Install-DevelopmentTools.ps1"
+    "users": "tools/onec_dev_environment/Provision-OnecTestUsers.ps1",
+    "tools": "tools/onec_dev_environment/Install-OnecDevelopmentTools.ps1"
   }
 }
