@@ -1,7 +1,7 @@
 {
   "$schema": "../schemas/profile.schema.json",
   "name": "onec-development",
-  "version": 21,
+  "version": 22,
   "description": "Базовый профиль разработки проектов 1С",
   "entries": [
     {
@@ -37,8 +37,16 @@
       "target": "tools/onec_test.py"
     },
     {
+      "source": "components/tools/onec-test/runtime/onec_change_guard.py",
+      "target": "tools/onec_change_guard.py"
+    },
+    {
       "source": "components/tools/onec-test/powershell",
       "target": "tools/onec_test_support"
+    },
+    {
+      "source": "components/tools/onec-test/CHANGE-TESTING.md",
+      "target": "docs/toolchain/onec-test/CHANGE-TESTING.md"
     },
     {
       "source": "components/tools/onec-scenario/runtime/onec_scenario.py",
