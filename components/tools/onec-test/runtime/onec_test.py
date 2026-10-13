@@ -123,6 +123,70 @@ def run_git(repository: Path, arguments: Sequence[str]) -> str:
     return process.stdout
 
 
+def run_git_bytes(repository: Path, arguments: Sequence[str]) -> bytes:
+    process = subprocess.run(
+        ["git", "-C", str(repository), *arguments],
+        capture_output=True,
+        check=False,
+    )
+
+    if process.returncode != 0:
+        message = (
+            process.stderr.decode("utf-8", errors="replace").strip()
+            or process.stdout.decode("utf-8", errors="replace").strip()
+        )
+        raise GitError(
+            f"Git command failed ({process.returncode}): "
+            f"git {' '.join(arguments)}\n{message}"
+        )
+
+    return process.stdout
+
+
+def parse_name_status(value: bytes) -> list[str]:
+    records = [item for item in value.split(b"\0") if item]
+    files: list[str] = []
+    index = 0
+    while index < len(records):
+        status = records[index].decode("ascii", errors="replace")
+        index += 1
+        if not status:
+            continue
+        if status[0] in {"R", "C"}:
+            if index + 1 >= len(records):
+                raise GitError("Malformed NUL-delimited git name-status output")
+            index += 1
+        if index >= len(records):
+            raise GitError("Malformed NUL-delimited git name-status output")
+        files.append(records[index].decode("utf-8", errors="replace"))
+        index += 1
+    return files
+
+
+def untracked_diff(repository: Path, paths: Sequence[str]) -> str:
+    chunks: list[str] = []
+    for relative_path in paths:
+        path = repository / relative_path
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8", errors="replace")
+        lines = content.splitlines(keepends=True)
+        chunks.extend(
+            [
+                f"diff --git a/{relative_path} b/{relative_path}\n",
+                "new file mode 100644\n",
+                "--- /dev/null\n",
+                f"+++ b/{relative_path}\n",
+                f"@@ -0,0 +1,{len(lines)} @@\n",
+            ]
+        )
+        chunks.extend(
+            f"+{line}" if line.endswith("\n") else f"+{line}\n"
+            for line in lines
+        )
+    return "".join(chunks)
+
+
 def revision_arguments(base: str, head: str | None) -> list[str]:
     if not base.strip():
         raise InputError("Base revision must not be empty")
@@ -148,23 +212,28 @@ def collect_change(
     run_git(repository, ["rev-parse", "--git-dir"])
     revisions = revision_arguments(base, head)
 
-    name_status = run_git(
+    name_status = run_git_bytes(
         repository,
-        ["diff", *revisions, "--name-status", "--"],
+        ["diff", *revisions, "--name-status", "-z", "--"],
     )
     diff = run_git(
         repository,
         ["diff", *revisions, "--unified=0", "--"],
     )
 
-    files: list[str] = []
-    for line in name_status.splitlines():
-        if not line.strip():
-            continue
-
-        parts = line.split("\t")
-        if len(parts) >= 2:
-            files.append(parts[-1].replace("\\", "/"))
+    files = parse_name_status(name_status)
+    if head is None or head.upper() == "WORKTREE":
+        untracked = run_git_bytes(
+            repository,
+            ["ls-files", "--others", "--exclude-standard", "-z", "--"],
+        )
+        untracked_files = [
+            item.decode("utf-8", errors="replace")
+            for item in untracked.split(b"\0")
+            if item
+        ]
+        files.extend(untracked_files)
+        diff += untracked_diff(repository, untracked_files)
 
     files = sorted(set(files))
     return {
