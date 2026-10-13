@@ -78,6 +78,55 @@ class ChangeGuardTests(unittest.TestCase):
         self.assertEqual(result["status"], "fail")
         self.assertEqual(result["missingExpectedTests"], ["НовоеПоведение"])
 
+    def test_failed_root_testsuite_is_rejected(self):
+        plan = {"expectedTests": ["НовоеПоведение"], "currentTestCount": 1}
+        junit = self.repository / "junit.xml"
+        junit.write_text(
+            '<testsuite tests="1" errors="0" failures="1" skipped="0">'
+            '<testcase name="НовоеПоведение"><failure message="defect"/>'
+            '</testcase></testsuite>',
+            encoding="utf-8",
+        )
+
+        result = MODULE.verify_junit(plan, junit)
+
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["failures"], 1)
+
+    def test_substring_of_expected_test_does_not_prove_coverage(self):
+        plan = {"expectedTests": ["NewTest"], "currentTestCount": 1}
+        junit = self.repository / "junit.xml"
+        junit.write_text(
+            '<testsuite tests="1" errors="0" failures="0" skipped="0">'
+            '<testcase name="NotNewTest"/></testsuite>',
+            encoding="utf-8",
+        )
+
+        result = MODULE.verify_junit(plan, junit)
+
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["missingExpectedTests"], ["NewTest"])
+
+    def test_classname_qualified_identifier_must_match_exactly(self):
+        plan = {"expectedTests": ["Approval::NewTest"], "currentTestCount": 1}
+        junit = self.repository / "junit.xml"
+        junit.write_text(
+            '<testsuite tests="1" errors="0" failures="0" skipped="0">'
+            '<testcase classname="Approval" name="NewTest"/></testsuite>',
+            encoding="utf-8",
+        )
+
+        result = MODULE.verify_junit(plan, junit)
+
+        self.assertEqual(result["status"], "pass")
+
+    def test_unknown_junit_root_is_rejected(self):
+        junit = self.repository / "junit.xml"
+        junit.write_text("<report/>", encoding="utf-8")
+
+        with self.assertRaises(MODULE.GuardError):
+            MODULE.verify_junit({}, junit)
+
 
 if __name__ == "__main__":
     unittest.main()
