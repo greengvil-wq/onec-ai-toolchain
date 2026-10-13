@@ -189,28 +189,134 @@ def evaluate(
     }
 
 
-def junit_cases(path: Path) -> tuple[list[str], int, int, int]:
+def xml_name(element: ET.Element) -> str:
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def junit_counter(suite: ET.Element, name: str) -> int:
+    value = suite.get(name, "0")
+    try:
+        result = int(value)
+    except ValueError as error:
+        raise GuardError(
+            f"Invalid JUnit {name} counter: {value!r}"
+        ) from error
+    if result < 0:
+        raise GuardError(f"Negative JUnit {name} counter: {value!r}")
+    return result
+
+
+def normalize_test_identifier(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def case_identifiers(case: ET.Element) -> set[str]:
+    name = normalize_test_identifier(str(case.get("name", "")))
+    if not name:
+        return set()
+    result = {name}
+    classname = normalize_test_identifier(str(case.get("classname", "")))
+    if classname:
+        result.add(f"{classname}::{name}")
+    return result
+
+
+def junit_cases(path: Path) -> tuple[list[set[str]], int, int, int]:
     try:
         root = ET.parse(path).getroot()
     except (OSError, ET.ParseError) as error:
         raise GuardError(f"Cannot read JUnit XML {path}: {error}") from error
-    cases = [str(item.get("name", "")) for item in root.findall(".//testcase")]
-    errors = sum(int(item.get("errors", "0")) for item in root.findall(".//testsuite"))
-    failures = sum(int(item.get("failures", "0")) for item in root.findall(".//testsuite"))
-    skipped = sum(int(item.get("skipped", "0")) for item in root.findall(".//testsuite"))
-    return cases, errors, failures, skipped
+    if xml_name(root) not in {"testsuite", "testsuites"}:
+        raise GuardError(
+            "Unsupported JUnit root element: " + xml_name(root)
+        )
+
+    suites = [item for item in root.iter() if xml_name(item) == "testsuite"]
+    if not suites:
+        raise GuardError("JUnit report contains no testsuite elements")
+    leaf_suites = [
+        suite
+        for suite in suites
+        if not any(xml_name(item) == "testsuite" for item in suite)
+    ]
+    cases = [item for item in root.iter() if xml_name(item) == "testcase"]
+    identifiers = [case_identifiers(case) for case in cases]
+
+    observed = {
+        "errors": sum(
+            1 for case in cases if any(xml_name(item) == "error" for item in case)
+        ),
+        "failures": sum(
+            1 for case in cases if any(xml_name(item) == "failure" for item in case)
+        ),
+        "skipped": sum(
+            1 for case in cases if any(xml_name(item) == "skipped" for item in case)
+        ),
+    }
+    for suite in suites:
+        if not any(name in suite.attrib for name in observed):
+            continue
+        suite_cases = [
+            item for item in suite.iter() if xml_name(item) == "testcase"
+        ]
+        suite_observed = {
+            "errors": sum(
+                1
+                for case in suite_cases
+                if any(xml_name(item) == "error" for item in case)
+            ),
+            "failures": sum(
+                1
+                for case in suite_cases
+                if any(xml_name(item) == "failure" for item in case)
+            ),
+            "skipped": sum(
+                1
+                for case in suite_cases
+                if any(xml_name(item) == "skipped" for item in case)
+            ),
+        }
+        suite_declared = {
+            name: junit_counter(suite, name) for name in observed
+        }
+        if suite_declared != suite_observed:
+            raise GuardError(
+                "Contradictory JUnit suite counters: "
+                f"declared={suite_declared}, observed={suite_observed}"
+            )
+    declared = {
+        name: sum(junit_counter(suite, name) for suite in leaf_suites)
+        for name in ("errors", "failures", "skipped")
+    }
+    if declared != observed:
+        raise GuardError(
+            "Contradictory JUnit counters: "
+            f"declared={declared}, observed={observed}"
+        )
+    return identifiers, declared["errors"], declared["failures"], declared["skipped"]
 
 
 def verify_junit(plan: dict[str, Any], junit: Path) -> dict[str, Any]:
-    cases, errors, failures, skipped = junit_cases(junit)
+    case_ids, errors, failures, skipped = junit_cases(junit)
+    identifiers = set().union(*case_ids) if case_ids else set()
     expected = [str(item) for item in plan.get("expectedTests", [])]
-    missing = [name for name in expected if not any(name in case for case in cases)]
+    missing = [
+        name
+        for name in expected
+        if normalize_test_identifier(name) not in identifiers
+    ]
     minimum = int(plan.get("currentTestCount", 0))
-    passed = not missing and not errors and not failures and not skipped and len(cases) >= minimum
+    passed = (
+        not missing
+        and not errors
+        and not failures
+        and not skipped
+        and len(case_ids) >= minimum
+    )
     return {
         "schemaVersion": SCHEMA_VERSION,
         "status": "pass" if passed else "fail",
-        "testCount": len(cases),
+        "testCount": len(case_ids),
         "minimumTestCount": minimum,
         "expectedTests": expected,
         "missingExpectedTests": missing,
